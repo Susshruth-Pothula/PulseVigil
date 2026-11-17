@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: pulsevigil
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/pulsevigil}
+    username: ${DB_USER:pulsevigil}
+    password: ${DB_PASSWORD:pulsevigil}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
