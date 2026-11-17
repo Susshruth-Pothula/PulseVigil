@@ -1,0 +1,30 @@
+package io.github.susshruthpothula.pulsevigil.monitor;
+
+import java.time.Instant;
+
+public record MonitorResponse(
+        Long id,
+        String name,
+        MonitorType type,
+        String target,
+        int intervalSeconds,
+        int timeoutMs,
+        Integer expectedStatus,
+        boolean enabled,
+        Instant createdAt,
+        Instant updatedAt
+) {
+    static MonitorResponse from(Monitor monitor) {
+        return new MonitorResponse(
+                monitor.getId(),
+                monitor.getName(),
+                monitor.getType(),
+                monitor.getTarget(),
+                monitor.getIntervalSeconds(),
+                monitor.getTimeoutMs(),
+                monitor.getExpectedStatus(),
+                monitor.isEnabled(),
+                monitor.getCreatedAt(),
+                monitor.getUpdatedAt());
+    }
+}
