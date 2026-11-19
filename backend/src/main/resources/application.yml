@@ -16,6 +16,14 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
+pulsevigil:
+  scheduler:
+    enabled: true
+    poll-interval-ms: 1000
+    batch-size: 100
+  queue:
+    key: pulsevigil:checks
+
 server:
   port: ${SERVER_PORT:8080}
 

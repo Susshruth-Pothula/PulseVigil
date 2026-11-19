@@ -1,9 +1,22 @@
 package io.github.susshruthpothula.pulsevigil.monitor;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface MonitorRepository extends JpaRepository<Monitor, Long> {
 
     List<Monitor> findAllByOrderByIdAsc();
+
+    // SKIP LOCKED lets more than one scheduler run at the same time without taking the same monitor twice.
+    @Query(value = """
+            SELECT * FROM monitors
+            WHERE enabled AND next_check_at <= :now
+            ORDER BY next_check_at
+            LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<Monitor> findDueForUpdate(@Param("now") Instant now, @Param("limit") int limit);
 }
