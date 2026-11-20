@@ -20,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 @SpringBootTest(properties = {
@@ -43,8 +44,7 @@ class CheckWorkerPoolTest {
     @Autowired
     private StringRedisTemplate redis;
 
-    @Autowired
-    private RecordingChecker checker;
+    private final RecordingChecker checker = TestCheckerConfig.CHECKER;
 
     @BeforeEach
     void setUp() {
@@ -114,12 +114,19 @@ class CheckWorkerPoolTest {
                 .toList();
     }
 
+    /**
+     * Gives the pool a runner that only knows the recording checker. The checker is not a bean itself,
+     * so it doesn't clash with the real checkers for the same type.
+     */
     @TestConfiguration
     static class TestCheckerConfig {
 
+        static final RecordingChecker CHECKER = new RecordingChecker();
+
         @Bean
-        RecordingChecker recordingChecker() {
-            return new RecordingChecker();
+        @Primary
+        CheckRunner recordingCheckRunner() {
+            return new CheckRunner(List.of(CHECKER));
         }
     }
 
