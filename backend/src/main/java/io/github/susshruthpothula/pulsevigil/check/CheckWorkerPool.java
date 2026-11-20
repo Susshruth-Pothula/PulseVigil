@@ -1,0 +1,129 @@
+package io.github.susshruthpothula.pulsevigil.check;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.stereotype.Component;
+
+/**
+ * Takes jobs off the Redis queue and runs them, at most {@code concurrency} at a time.
+ * One dispatcher thread waits on Redis. It only takes a job when a slot is free, so jobs we can't start yet
+ * stay in Redis where another instance can pick them up. Each check runs on its own virtual thread.
+ */
+@Component
+@ConditionalOnProperty(name = "pulsevigil.worker.enabled", havingValue = "true", matchIfMissing = true)
+public class CheckWorkerPool implements SmartLifecycle {
+
+    private static final Logger log = LoggerFactory.getLogger(CheckWorkerPool.class);
+    private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
+    private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
+
+    private final CheckQueue queue;
+    private final CheckRunner runner;
+    private final Duration pollTimeout;
+    private final Semaphore slots;
+
+    private volatile boolean running;
+    private Thread dispatcher;
+    private ExecutorService executor;
+
+    public CheckWorkerPool(CheckQueue queue, CheckRunner runner,
+                           @Value("${pulsevigil.worker.concurrency}") int concurrency,
+                           @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout) {
+        this.queue = queue;
+        this.runner = runner;
+        this.pollTimeout = pollTimeout;
+        this.slots = new Semaphore(concurrency);
+    }
+
+    @Override
+    public synchronized void start() {
+        if (running) {
+            return;
+        }
+        running = true;
+        executor = Executors.newVirtualThreadPerTaskExecutor();
+        dispatcher = Thread.ofPlatform().name("check-dispatcher").daemon().start(this::dispatch);
+    }
+
+    @Override
+    public synchronized void stop() {
+        if (!running) {
+            return;
+        }
+        running = false;
+        try {
+            // let the dispatcher finish its current wait on Redis, so a job it just took still gets run
+            dispatcher.join(pollTimeout.plus(RETRY_DELAY).toMillis());
+            dispatcher.interrupt();
+            executor.shutdown();
+            if (!executor.awaitTermination(SHUTDOWN_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    private void dispatch() {
+        while (running) {
+            try {
+                slots.acquire();
+            } catch (InterruptedException e) {
+                return;
+            }
+            boolean handedOff = false;
+            try {
+                Optional<CheckJob> job = queue.take(pollTimeout);
+                if (job.isPresent()) {
+                    executor.execute(() -> runAndFreeSlot(job.get()));
+                    handedOff = true;
+                }
+            } catch (RuntimeException e) {
+                log.warn("Could not take a job from the queue: {}", e.getMessage());
+                if (!pause()) {
+                    return;
+                }
+            } finally {
+                if (!handedOff) {
+                    slots.release();
+                }
+            }
+        }
+    }
+
+    private void runAndFreeSlot(CheckJob job) {
+        try {
+            CheckOutcome outcome = runner.run(job);
+            log.debug("Monitor {} is {} ({} ms)", job.monitorId(), outcome.status(), outcome.responseTimeMs());
+        } catch (RuntimeException e) {
+            log.warn("Check for monitor {} failed to run: {}", job.monitorId(), e.getMessage());
+        } finally {
+            slots.release();
+        }
+    }
+
+    // wait a little before retrying, so a Redis outage doesn't turn into a busy loop
+    private boolean pause() {
+        try {
+            Thread.sleep(RETRY_DELAY);
+            return true;
+        } catch (InterruptedException e) {
+            return false;
+        }
+    }
+}

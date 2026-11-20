@@ -21,6 +21,10 @@ pulsevigil:
     enabled: true
     poll-interval-ms: 1000
     batch-size: 100
+  worker:
+    enabled: true
+    concurrency: 20
+    poll-timeout: 2s
   queue:
     key: pulsevigil:checks
 
