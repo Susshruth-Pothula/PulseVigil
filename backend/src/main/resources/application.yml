@@ -33,6 +33,15 @@ pulsevigil:
     dns:
       # empty means the machine's own DNS servers
       server: ""
+  auth:
+    jwt:
+      # At least 32 characters. If it's empty a random key is made on startup (local development only).
+      secret: ${JWT_SECRET:}
+      ttl: 1h
+    # created on startup only when there are no users yet
+    initial-user:
+      username: ${ADMIN_USERNAME:admin}
+      password: ${ADMIN_PASSWORD:}
 
 server:
   port: ${SERVER_PORT:8080}
