@@ -103,6 +103,7 @@ A few things to know:
 | POST | `/api/monitors` | Create a monitor (201) |
 | PUT | `/api/monitors/{id}` | Replace a monitor |
 | DELETE | `/api/monitors/{id}` | Delete a monitor (204) |
+| GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
 
 Request body for POST and PUT:
 ```json
@@ -117,6 +118,22 @@ Request body for POST and PUT:
 }
 ```
 `name`, `type` and `target` are required. `type` is one of `HTTP`, `TLS`, `DNS` or `TCP`. `intervalSeconds` (30-86400, default 60), `timeoutMs` (100-60000, default 5000), `expectedStatus` (100-599) and `enabled` (default true) are optional. Invalid input returns 400 with the problem for each field, and an unknown id returns 404.
+
+## Check types
+Each monitor gets checked on its own interval. A scheduler puts the checks that are due on a Redis queue, and workers pick them up and run them, up to 20 at a time. Every result is saved, and you can see them with the results endpoint above.
+
+| Type | Target | Counts as up when |
+|---|---|---|
+| `HTTP` | A full URL, e.g. `https://example.com/health` | The response is 2xx or 3xx, or exactly `expectedStatus` if you set one. Redirects are followed. |
+| `TLS` | `example.com`, `example.com:8443` or `https://example.com` (port 443 by default) | The certificate is trusted, matches the hostname and doesn't expire in the next 14 days. |
+| `DNS` | A hostname, e.g. `example.com` | The name has an A or AAAA record. |
+| `TCP` | `host:port`, e.g. `db.example.com:5432` | The port accepts a connection. |
+
+If a check takes longer than `timeoutMs`, it counts as down. A down result comes with an `error` that says what went wrong, e.g. `Timed out after 5000 ms`.
+
+The 14 days for TLS can be changed with `pulsevigil.checks.tls.expiry-warning-days` in `application.yml`. DNS checks use the machine's own DNS servers, or a specific one if you set `pulsevigil.checks.dns.server` (e.g. `1.1.1.1`).
+
+Right now all checks run from this one backend. Checking from several regions comes later.
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))
