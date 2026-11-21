@@ -1,6 +1,7 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +29,7 @@ public class CheckWorkerPool implements SmartLifecycle {
 
     private final CheckQueue queue;
     private final CheckRunner runner;
+    private final CheckResultService results;
     private final Duration pollTimeout;
     private final Semaphore slots;
 
@@ -35,11 +37,12 @@ public class CheckWorkerPool implements SmartLifecycle {
     private Thread dispatcher;
     private ExecutorService executor;
 
-    public CheckWorkerPool(CheckQueue queue, CheckRunner runner,
+    public CheckWorkerPool(CheckQueue queue, CheckRunner runner, CheckResultService results,
                            @Value("${pulsevigil.worker.concurrency}") int concurrency,
                            @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout) {
         this.queue = queue;
         this.runner = runner;
+        this.results = results;
         this.pollTimeout = pollTimeout;
         this.slots = new Semaphore(concurrency);
     }
@@ -108,10 +111,20 @@ public class CheckWorkerPool implements SmartLifecycle {
 
     private void runAndFreeSlot(CheckJob job) {
         try {
-            CheckOutcome outcome = runner.run(job);
+            Instant checkedAt = Instant.now();
+            CheckOutcome outcome;
+            try {
+                outcome = runner.run(job);
+            } catch (RuntimeException e) {
+                log.warn("Check for monitor {} failed to run: {}", job.monitorId(), e.getMessage());
+                return;
+            }
             log.debug("Monitor {} is {} ({} ms)", job.monitorId(), outcome.status(), outcome.responseTimeMs());
-        } catch (RuntimeException e) {
-            log.warn("Check for monitor {} failed to run: {}", job.monitorId(), e.getMessage());
+            try {
+                results.record(job, checkedAt, outcome);
+            } catch (RuntimeException e) {
+                log.warn("Could not save the result for monitor {}: {}", job.monitorId(), e.getMessage());
+            }
         } finally {
             slots.release();
         }

@@ -2,6 +2,12 @@ package io.github.susshruthpothula.pulsevigil.check;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
 import java.time.Duration;
@@ -22,6 +28,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(properties = {
         "pulsevigil.worker.enabled=true",
@@ -43,6 +50,10 @@ class CheckWorkerPoolTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    // results are checked here without touching the database
+    @MockitoBean
+    private CheckResultService results;
 
     private final RecordingChecker checker = TestCheckerConfig.CHECKER;
 
@@ -68,6 +79,34 @@ class CheckWorkerPoolTest {
         await().atMost(WAIT).until(() -> checker.finished.get() == 3);
         assertThat(checker.started).containsExactlyInAnyOrder(1L, 2L, 3L);
         assertThat(redis.opsForList().size(QUEUE_KEY)).isZero();
+    }
+
+    @Test
+    void savesTheOutcomeOfEveryCheck() {
+        checker.releaseAll();
+        checker.failFor(2L);
+        Instant before = Instant.now();
+
+        queue.pushAll(jobs(1, 2));
+
+        verify(results, timeout(WAIT.toMillis()))
+                .record(argThat(job -> job.monitorId() == 1L), argThat(time -> !time.isBefore(before)),
+                        eq(CheckOutcome.up(1, 200)));
+        verify(results, timeout(WAIT.toMillis()))
+                .record(argThat(job -> job.monitorId() == 2L), any(),
+                        argThat(outcome -> outcome.status() == CheckStatus.DOWN
+                                && "simulated failure".equals(outcome.error())));
+    }
+
+    @Test
+    void failedSaveDoesNotStopTheWorkers() {
+        checker.releaseAll();
+        doThrow(new IllegalStateException("database is down"))
+                .when(results).record(argThat(job -> job.monitorId() == 1L), any(), any());
+
+        queue.pushAll(jobs(1, 2));
+
+        verify(results, timeout(WAIT.toMillis())).record(argThat(job -> job.monitorId() == 2L), any(), any());
     }
 
     @Test
