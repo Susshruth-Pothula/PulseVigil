@@ -1,0 +1,25 @@
+:root {
+  --text: #1f2328;
+  --bg: #ffffff;
+  --up: #1a7f37;
+  --down: #cf222e;
+
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6edf3;
+    --bg: #0d1117;
+    --up: #3fb950;
+    --down: #f85149;
+  }
+}
+
+body {
+  margin: 0;
+}
