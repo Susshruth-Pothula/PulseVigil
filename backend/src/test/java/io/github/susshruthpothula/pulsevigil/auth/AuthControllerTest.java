@@ -29,6 +29,10 @@ class AuthControllerTest {
     @MockitoBean
     private AuthService service;
 
+    // SecurityConfig needs it for the API key filter; these requests use JWTs
+    @MockitoBean
+    private ApiKeyService apiKeys;
+
     @Test
     void loginReturnsAToken() throws Exception {
         when(service.login(any())).thenReturn(

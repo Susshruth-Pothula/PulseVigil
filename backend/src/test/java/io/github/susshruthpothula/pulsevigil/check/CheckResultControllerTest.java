@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.susshruthpothula.pulsevigil.auth.ApiKeyService;
 import io.github.susshruthpothula.pulsevigil.auth.Role;
 import io.github.susshruthpothula.pulsevigil.auth.SecurityConfig;
 import io.github.susshruthpothula.pulsevigil.auth.TokenService;
@@ -33,6 +34,10 @@ class CheckResultControllerTest {
 
     @MockitoBean
     private CheckResultService service;
+
+    // SecurityConfig needs it for the API key filter; these requests use JWTs
+    @MockitoBean
+    private ApiKeyService apiKeys;
 
     @Test
     void returnsLatestResults() throws Exception {

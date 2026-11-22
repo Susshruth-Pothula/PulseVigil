@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.susshruthpothula.pulsevigil.auth.ApiKeyService;
 import io.github.susshruthpothula.pulsevigil.auth.Role;
 import io.github.susshruthpothula.pulsevigil.auth.SecurityConfig;
 import io.github.susshruthpothula.pulsevigil.auth.TokenService;
@@ -51,6 +52,10 @@ class MonitorControllerSecurityTest {
 
     @MockitoBean
     private MonitorService service;
+
+    // SecurityConfig needs it for the API key filter; these requests use JWTs
+    @MockitoBean
+    private ApiKeyService apiKeys;
 
     private final MonitorResponse example = new MonitorResponse(1L, "Example", MonitorType.HTTP,
             "https://example.com", 60, 5000, null, true, Instant.now(), Instant.now());

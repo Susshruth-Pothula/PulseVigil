@@ -14,6 +14,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
@@ -28,7 +32,10 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 @Configuration
 public class SecurityConfig {
@@ -39,7 +46,7 @@ public class SecurityConfig {
     static final int MIN_SECRET_BYTES = 32;
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ApiKeyService apiKeys) throws Exception {
         http
                 // the API uses bearer tokens, not cookies, so there's no session and nothing for CSRF to protect
                 .csrf(csrf -> csrf.disable())
@@ -52,13 +59,25 @@ public class SecurityConfig {
                         // health checks for Docker/Kubernetes, and /error so a real 404 or 400 isn't turned into a 401
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/auth/**").authenticated()
+                        // checked before the GET rule below, otherwise viewers could list keys
+                        .requestMatchers("/api/api-keys/**").access(adminLoggedInWithPassword())
                         // viewers can read, only admins can create, change or delete
                         .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.ADMIN.name(), Role.VIEWER.name())
                         .requestMatchers("/api/**").hasRole(Role.ADMIN.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
+                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeys), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    // API keys can't manage API keys. Otherwise a leaked admin key could make new keys
+    // and keep access after it was revoked. Only an admin who logged in with a password (a JWT) can.
+    static AuthorizationManager<RequestAuthorizationContext> adminLoggedInWithPassword() {
+        return AuthorizationManagers.allOf(
+                AuthorityAuthorizationManager.hasRole(Role.ADMIN.name()),
+                (authentication, context) -> new AuthorizationDecision(
+                        authentication.get() instanceof JwtAuthenticationToken));
     }
 
     // Set up by hand instead of using Spring's default, which reads "scope"/"scp" and adds a SCOPE_ prefix.
