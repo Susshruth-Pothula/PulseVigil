@@ -1,12 +1,16 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.susshruthpothula.pulsevigil.auth.Role;
 import io.github.susshruthpothula.pulsevigil.auth.SecurityConfig;
+import io.github.susshruthpothula.pulsevigil.auth.TokenService;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
 import java.time.Instant;
 import java.util.List;
@@ -18,11 +22,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(CheckResultController.class)
-@Import(SecurityConfig.class)
+@Import({SecurityConfig.class, TokenService.class})
 class CheckResultControllerTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private TokenService tokens;
 
     @MockitoBean
     private CheckResultService service;
@@ -34,7 +41,7 @@ class CheckResultControllerTest {
                 new CheckResultResponse(Instant.parse("2026-11-21T12:00:00Z"), CheckStatus.DOWN, 5000, null,
                         "Timed out after 5000 ms")));
 
-        mvc.perform(get("/api/monitors/7/results"))
+        mvc.perform(get("/api/monitors/7/results").header("Authorization", bearer(Role.VIEWER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].checkedAt").value("2026-11-21T12:01:00Z"))
@@ -48,7 +55,7 @@ class CheckResultControllerTest {
     void passesTheLimitThrough() throws Exception {
         when(service.latest(7L, 5)).thenReturn(List.of());
 
-        mvc.perform(get("/api/monitors/7/results").param("limit", "5"))
+        mvc.perform(get("/api/monitors/7/results").param("limit", "5").header("Authorization", bearer(Role.VIEWER)))
                 .andExpect(status().isOk());
 
         verify(service).latest(7L, 5);
@@ -58,8 +65,34 @@ class CheckResultControllerTest {
     void unknownMonitorIs404() throws Exception {
         when(service.latest(99L, 50)).thenThrow(new NotFoundException("Monitor 99 not found"));
 
-        mvc.perform(get("/api/monitors/99/results"))
+        mvc.perform(get("/api/monitors/99/results").header("Authorization", bearer(Role.VIEWER)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Monitor 99 not found"));
+    }
+
+    @Test
+    void noTokenIs401() throws Exception {
+        mvc.perform(get("/api/monitors/7/results"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void adminCanReadResults() throws Exception {
+        when(service.latest(7L, 50)).thenReturn(List.of());
+
+        mvc.perform(get("/api/monitors/7/results").header("Authorization", bearer(Role.ADMIN)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void viewerCannotWriteToResults() throws Exception {
+        mvc.perform(post("/api/monitors/7/results").header("Authorization", bearer(Role.VIEWER)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+    }
+
+    private String bearer(Role role) {
+        return "Bearer " + tokens.issue("someone", role).value();
     }
 }

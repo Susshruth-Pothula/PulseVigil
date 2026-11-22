@@ -1,6 +1,7 @@
 package io.github.susshruthpothula.pulsevigil.auth;
 
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,6 +27,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public CurrentUserResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return new CurrentUserResponse(jwt.getSubject());
+        List<String> roles = jwt.getClaimAsStringList(TokenService.ROLES_CLAIM);
+        return new CurrentUserResponse(jwt.getSubject(), roles != null ? roles : List.of());
     }
 }

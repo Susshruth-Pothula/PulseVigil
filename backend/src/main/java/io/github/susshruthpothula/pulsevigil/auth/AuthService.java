@@ -41,7 +41,7 @@ public class AuthService {
             throw new InvalidLoginException();
         }
 
-        TokenService.IssuedToken token = tokens.issue(user.get().getUsername());
+        TokenService.IssuedToken token = tokens.issue(user.get().getUsername(), user.get().getRole());
         return new LoginResponse(token.value(), "Bearer", token.expiresAt());
     }
 }

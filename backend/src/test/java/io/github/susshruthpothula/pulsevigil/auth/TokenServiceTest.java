@@ -25,11 +25,12 @@ class TokenServiceTest {
     void issuedTokenDecodesWithTheRightClaims() {
         TokenService tokens = new TokenService(config.jwtEncoder(key), Duration.ofHours(1));
 
-        TokenService.IssuedToken issued = tokens.issue("admin");
+        TokenService.IssuedToken issued = tokens.issue("admin", Role.ADMIN);
         Jwt jwt = decoder.decode(issued.value());
 
         assertThat(jwt.getSubject()).isEqualTo("admin");
         assertThat(jwt.getClaimAsString("iss")).isEqualTo("pulsevigil");
+        assertThat(jwt.getClaimAsStringList("roles")).containsExactly("ADMIN");
         assertThat(jwt.getExpiresAt()).isEqualTo(issued.expiresAt());
         assertThat(Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt())).isEqualTo(Duration.ofHours(1));
     }
@@ -39,7 +40,7 @@ class TokenServiceTest {
         SecretKey otherKey = config.jwtSigningKey("another-secret-that-is-at-least-32-bytes");
         TokenService otherTokens = new TokenService(config.jwtEncoder(otherKey), Duration.ofHours(1));
 
-        String token = otherTokens.issue("admin").value();
+        String token = otherTokens.issue("admin", Role.ADMIN).value();
 
         assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtException.class);
     }
@@ -49,7 +50,7 @@ class TokenServiceTest {
         Clock twoHoursAgo = Clock.fixed(Instant.now().minus(2, ChronoUnit.HOURS), ZoneOffset.UTC);
         TokenService tokens = new TokenService(config.jwtEncoder(key), Duration.ofHours(1), twoHoursAgo);
 
-        String token = tokens.issue("admin").value();
+        String token = tokens.issue("admin", Role.ADMIN).value();
 
         assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
     }

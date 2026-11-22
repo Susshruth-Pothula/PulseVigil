@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 public class TokenService {
 
     static final String ISSUER = "pulsevigil";
+    static final String ROLES_CLAIM = "roles";
 
     private final JwtEncoder encoder;
     private final Duration ttl;
@@ -33,7 +35,8 @@ public class TokenService {
         this.clock = clock;
     }
 
-    public IssuedToken issue(String username) {
+    // The role is copied into the token, so a role change only shows up once the user logs in again.
+    public IssuedToken issue(String username, Role role) {
         // JWT timestamps are whole seconds
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(ttl);
@@ -42,6 +45,7 @@ public class TokenService {
                 .subject(username)
                 .issuedAt(now)
                 .expiresAt(expiresAt)
+                .claim(ROLES_CLAIM, List.of(role.name()))
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

@@ -23,6 +23,10 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 class LoginFlowTest {
 
+    private static final String MONITOR = """
+            {"name": "Login flow test", "type": "HTTP", "target": "https://example.com"}
+            """;
+
     @Autowired
     private MockMvc mvc;
 
@@ -35,43 +39,41 @@ class LoginFlowTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    private User user;
+    private User admin;
+    private User viewer;
     private Long createdMonitorId;
 
     @BeforeEach
     void setUp() {
-        user = users.save(new User("login-flow-test", passwordEncoder.encode("flow-test-password")));
+        admin = users.save(new User("flow-admin", passwordEncoder.encode("admin-password"), Role.ADMIN));
+        viewer = users.save(new User("flow-viewer", passwordEncoder.encode("viewer-password"), Role.VIEWER));
     }
 
     @AfterEach
     void tearDown() {
-        users.delete(user);
+        users.delete(admin);
+        users.delete(viewer);
         if (createdMonitorId != null) {
             monitors.deleteById(createdMonitorId);
         }
     }
 
     @Test
-    void passwordIsStoredAsAHash() {
-        String stored = users.findByUsername("login-flow-test").orElseThrow().getPasswordHash();
+    void passwordIsStoredAsAHashWithTheRole() {
+        User stored = users.findByUsername("flow-viewer").orElseThrow();
 
-        assertThat(stored).isNotEqualTo("flow-test-password").startsWith("$2a$");
+        assertThat(stored.getPasswordHash()).isNotEqualTo("viewer-password").startsWith("$2a$");
+        assertThat(stored.getRole()).isEqualTo(Role.VIEWER);
     }
 
     @Test
     void loginThenUseTheToken() throws Exception {
-        String body = mvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username": "Login-Flow-Test", "password": "flow-test-password"}
-                                """))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        String token = JsonPath.read(body, "$.token");
+        String token = login("Flow-Admin", "admin-password");
 
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("login-flow-test"));
+                .andExpect(jsonPath("$.username").value("flow-admin"))
+                .andExpect(jsonPath("$.roles[0]").value("ADMIN"));
     }
 
     @Test
@@ -79,24 +81,51 @@ class LoginFlowTest {
         mvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username": "login-flow-test", "password": "not-the-password"}
+                                {"username": "flow-admin", "password": "not-the-password"}
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Invalid username or password"));
     }
 
     @Test
-    void monitorEndpointsStillWorkWithoutAToken() throws Exception {
-        mvc.perform(get("/api/monitors"))
-                .andExpect(status().isOk());
+    void apiNeedsAToken() throws Exception {
+        mvc.perform(get("/api/monitors")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/monitors/1/results")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/monitors").contentType(MediaType.APPLICATION_JSON).content(MONITOR))
+                .andExpect(status().isUnauthorized());
+    }
 
-        String body = mvc.perform(post("/api/monitors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name": "Open endpoint test", "type": "HTTP", "target": "https://example.com"}
-                                """))
+    @Test
+    void adminCanCreateAndViewerCanOnlyRead() throws Exception {
+        String adminToken = "Bearer " + login("flow-admin", "admin-password");
+        String viewerToken = "Bearer " + login("flow-viewer", "viewer-password");
+
+        String body = mvc.perform(post("/api/monitors").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(MONITOR))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         createdMonitorId = ((Number) JsonPath.read(body, "$.id")).longValue();
+
+        mvc.perform(get("/api/monitors").header("Authorization", viewerToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/monitors/" + createdMonitorId + "/results").header("Authorization", viewerToken))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/monitors").header("Authorization", viewerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(MONITOR))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void healthCheckStaysOpen() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+    }
+
+    private String login(String username, String password) throws Exception {
+        String body = mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"" + username + "\", \"password\": \"" + password + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.token");
     }
 }

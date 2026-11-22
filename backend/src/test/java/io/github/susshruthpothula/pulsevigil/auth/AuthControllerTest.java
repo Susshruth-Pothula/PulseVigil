@@ -78,16 +78,17 @@ class AuthControllerTest {
 
     @Test
     void meWithAValidTokenReturnsTheUser() throws Exception {
-        String token = tokens.issue("admin").value();
+        String token = tokens.issue("admin", Role.ADMIN).value();
 
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("admin"));
+                .andExpect(jsonPath("$.username").value("admin"))
+                .andExpect(jsonPath("$.roles[0]").value("ADMIN"));
     }
 
     @Test
     void meWithATamperedTokenIs401() throws Exception {
-        String token = tokens.issue("admin").value();
+        String token = tokens.issue("admin", Role.ADMIN).value();
         // change one character of the signature
         char last = token.charAt(token.length() - 1);
         String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');

@@ -27,6 +27,7 @@ class InitialUserCreatorTest {
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
         verify(users).save(saved.capture());
         assertThat(saved.getValue().getUsername()).isEqualTo("admin");
+        assertThat(saved.getValue().getRole()).isEqualTo(Role.ADMIN);
         assertThat(saved.getValue().getPasswordHash())
                 .isNotEqualTo("first-password")
                 .startsWith("$2a$");

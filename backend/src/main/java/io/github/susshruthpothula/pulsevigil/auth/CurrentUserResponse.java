@@ -1,4 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.auth;
 
-public record CurrentUserResponse(String username) {
+import java.util.List;
+
+public record CurrentUserResponse(String username, List<String> roles) {
 }

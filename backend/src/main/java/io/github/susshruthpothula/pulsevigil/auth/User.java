@@ -2,6 +2,8 @@ package io.github.susshruthpothula.pulsevigil.auth;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -25,15 +27,20 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Role role;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     protected User() {
     }
 
-    public User(String username, String passwordHash) {
+    public User(String username, String passwordHash, Role role) {
         this.username = normalize(username);
         this.passwordHash = passwordHash;
+        this.role = role;
     }
 
     @PrePersist
@@ -49,5 +56,6 @@ public class User {
     public Long getId() { return id; }
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
+    public Role getRole() { return role; }
     public Instant getCreatedAt() { return createdAt; }
 }

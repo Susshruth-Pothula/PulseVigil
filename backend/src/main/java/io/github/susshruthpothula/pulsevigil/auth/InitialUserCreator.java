@@ -51,7 +51,7 @@ public class InitialUserCreator implements ApplicationRunner {
                     + " characters and at most " + AuthService.MAX_PASSWORD_BYTES + " bytes");
         }
 
-        User user = users.save(new User(username, passwordEncoder.encode(password)));
-        log.info("Created the first user '{}'", user.getUsername());
+        User user = users.save(new User(username, passwordEncoder.encode(password), Role.ADMIN));
+        log.info("Created the first user '{}' as {}", user.getUsername(), user.getRole());
     }
 }
