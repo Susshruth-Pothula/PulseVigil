@@ -65,9 +65,17 @@ export function onUnauthorized(handler: (() => void) | null) {
 async function send(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(path, init)
-  } catch {
+  } catch (error) {
+    // a request we cancelled on purpose isn't a network problem
+    if (init.signal?.aborted) {
+      throw error
+    }
     throw new NetworkError()
   }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
 }
 
 async function errorFrom(response: Response): Promise<ApiError> {
