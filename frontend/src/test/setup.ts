@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 
-// remove whatever the last test rendered
-afterEach(() => cleanup())
+afterEach(() => {
+  // remove whatever the last test rendered and anything it changed globally
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  sessionStorage.clear()
+})
