@@ -29,6 +29,8 @@ pulsevigil:
     region: ${CHECK_REGION:local}
     concurrency: 20
     poll-timeout: 2s
+    # checks that waited in the queue longer than this are skipped, the next one comes soon anyway
+    max-job-age: 5m
   queue:
     # each region gets its own list, e.g. pulsevigil:checks:local
     key: pulsevigil:checks

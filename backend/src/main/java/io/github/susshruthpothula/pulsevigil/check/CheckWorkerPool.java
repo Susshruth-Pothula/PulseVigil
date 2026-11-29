@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
  * Takes jobs off this agent's region queue in Redis and runs them, at most {@code concurrency} at a time.
  * One dispatcher thread waits on Redis. It only takes a job when a slot is free, so jobs we can't start yet
  * stay in Redis where another instance can pick them up. Each check runs on its own virtual thread.
+ * Jobs older than {@code max-job-age} are dropped, so an agent that was down doesn't come back
+ * and run a pile of old checks all at once.
  */
 @Component
 @ConditionalOnProperty(name = "pulsevigil.worker.enabled", havingValue = "true", matchIfMissing = true)
@@ -32,21 +34,29 @@ public class CheckWorkerPool implements SmartLifecycle {
     private final CheckResultService results;
     private final String region;
     private final Duration pollTimeout;
+    private final Duration maxJobAge;
     private final Semaphore slots;
 
     private volatile boolean running;
     private Thread dispatcher;
     private ExecutorService executor;
 
-    public CheckWorkerPool(CheckQueue queue, CheckRunner runner, CheckResultService results,
+    public CheckWorkerPool(CheckQueue queue, CheckRunner runner, CheckResultService results, CheckRegions regions,
                            @Value("${pulsevigil.worker.region}") String region,
                            @Value("${pulsevigil.worker.concurrency}") int concurrency,
-                           @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout) {
+                           @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout,
+                           @Value("${pulsevigil.worker.max-job-age}") Duration maxJobAge) {
         this.queue = queue;
         this.runner = runner;
         this.results = results;
         this.region = CheckRegions.validName(region);
+        // otherwise this worker waits on a queue the scheduler never fills, without any error
+        if (!regions.all().contains(this.region)) {
+            throw new IllegalStateException("CHECK_REGION '" + this.region + "' is not in CHECK_REGIONS "
+                    + regions.all() + ". Add it there, or turn this worker off with PULSEVIGIL_WORKER_ENABLED=false.");
+        }
         this.pollTimeout = pollTimeout;
+        this.maxJobAge = maxJobAge;
         this.slots = new Semaphore(concurrency);
     }
 
@@ -96,7 +106,10 @@ public class CheckWorkerPool implements SmartLifecycle {
             boolean handedOff = false;
             try {
                 Optional<CheckJob> job = queue.take(region, pollTimeout);
-                if (job.isPresent()) {
+                if (job.isPresent() && isStale(job.get())) {
+                    log.debug("Dropping the check for monitor {} queued at {}, it's too old",
+                            job.get().monitorId(), job.get().scheduledAt());
+                } else if (job.isPresent()) {
                     executor.execute(() -> runAndFreeSlot(job.get()));
                     handedOff = true;
                 }
@@ -132,6 +145,10 @@ public class CheckWorkerPool implements SmartLifecycle {
         } finally {
             slots.release();
         }
+    }
+
+    private boolean isStale(CheckJob job) {
+        return job.scheduledAt() != null && job.scheduledAt().isBefore(Instant.now().minus(maxJobAge));
     }
 
     // wait a little before retrying, so a Redis outage doesn't turn into a busy loop

@@ -201,7 +201,30 @@ If a check takes longer than `timeoutMs`, it counts as down. A down result comes
 
 The 14 days for TLS can be changed with `pulsevigil.checks.tls.expiry-warning-days` in `application.yml`. DNS checks use the machine's own DNS servers, or a specific one if you set `pulsevigil.checks.dns.server` (e.g. `1.1.1.1`).
 
-Every due check is queued once for each region in `CHECK_REGIONS` (comma-separated, just `local` by default), and each region has its own queue in Redis. The backend runs the checks for the region in `CHECK_REGION` (also `local` by default), and every result is saved with the region that ran it. For now everything still runs in this one backend. Separate agents per region come next.
+### Checking from several regions
+Every due check is queued once for each region in `CHECK_REGIONS` (comma-separated), and each region has its own queue in Redis. A checker agent only takes the checks for its own region (`CHECK_REGION`), and every result is saved with the region that ran it.
+
+By default there's only one region, `local`, and the backend runs its checks itself. To try it with three regions, start the agents and tell the backend about them:
+```bash
+docker compose --profile agents up -d --build
+cd backend
+export CHECK_REGIONS=eu-central,us-east,ap-south
+export PULSEVIGIL_WORKER_ENABLED=false
+./mvnw spring-boot:run
+```
+On Windows PowerShell:
+```powershell
+docker compose --profile agents up -d --build
+cd backend
+$env:CHECK_REGIONS = 'eu-central,us-east,ap-south'
+$env:PULSEVIGIL_WORKER_ENABLED = 'false'
+.\mvnw.cmd spring-boot:run
+```
+The agents are the same backend image with the scheduler turned off. Compose gives them `eu-central,us-east,ap-south` as `CHECK_REGIONS`, and a worker won't start if its own `CHECK_REGION` isn't in that list, so a typo shows up as an error instead of an agent that quietly does nothing. The same goes for the backend: with the three regions set, it only starts when its own worker is off. All three run on your own machine, so the regions are only names for now. What matters is that each region checks on its own. `docker compose logs -f agent-us-east` shows what one agent is doing, and `docker compose --profile agents stop` stops them. If you stop the agents, unset those two variables again (`unset CHECK_REGIONS PULSEVIGIL_WORKER_ENABLED`, or `Remove-Item Env:CHECK_REGIONS, Env:PULSEVIGIL_WORKER_ENABLED` in PowerShell), otherwise checks pile up in Redis and nothing runs them.
+
+When an agent was down for a while, it skips the checks that waited in its queue for more than 5 minutes (`pulsevigil.worker.max-job-age`) instead of running all of them at once.
+
+The backend image here is only what the agents need. Running the whole app (backend and frontend) in Docker comes later.
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))

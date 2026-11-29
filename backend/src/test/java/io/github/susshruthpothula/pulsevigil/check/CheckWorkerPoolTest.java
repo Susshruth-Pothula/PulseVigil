@@ -1,11 +1,13 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
@@ -35,6 +37,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "pulsevigil.worker.concurrency=2",
         "pulsevigil.worker.poll-timeout=200ms",
         "pulsevigil.worker.region=" + CheckWorkerPoolTest.REGION,
+        "pulsevigil.regions=" + CheckWorkerPoolTest.REGION + "," + CheckWorkerPoolTest.OTHER_REGION,
         "pulsevigil.queue.key=" + CheckWorkerPoolTest.QUEUE_KEY
 })
 @Import(CheckWorkerPoolTest.TestCheckerConfig.class)
@@ -42,7 +45,7 @@ class CheckWorkerPoolTest {
 
     static final String QUEUE_KEY = "pulsevigil:checks:worker-test";
     static final String REGION = "eu-test";
-    private static final String OTHER_REGION = "us-test";
+    static final String OTHER_REGION = "us-test";
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     @Autowired
@@ -74,6 +77,15 @@ class CheckWorkerPoolTest {
     void tearDown() {
         checker.releaseAll();
         redis.delete(List.of(key, queue.keyFor(OTHER_REGION)));
+    }
+
+    @Test
+    void regionThatIsNotListedStopsStartup() {
+        assertThatThrownBy(() -> new CheckWorkerPool(queue, null, results, new CheckRegions(List.of("eu-test")),
+                "ap-test", 1, Duration.ofMillis(200), Duration.ofMinutes(5)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("'ap-test' is not in CHECK_REGIONS [eu-test]")
+                .hasMessageContaining("PULSEVIGIL_WORKER_ENABLED=false");
     }
 
     @Test
@@ -130,6 +142,22 @@ class CheckWorkerPoolTest {
     }
 
     @Test
+    void dropsJobsThatWaitedTooLong() throws InterruptedException {
+        checker.releaseAll();
+
+        queue.pushAll(REGION, List.of(job(1, Instant.now().minus(Duration.ofMinutes(10)))));
+        queue.pushAll(REGION, jobs(2));
+
+        await().atMost(WAIT).until(() -> checker.finished.get() == 1);
+        // the fresh job after it still gets saved, the old one never does
+        verify(results, timeout(WAIT.toMillis())).record(argThat(job -> job.monitorId() == 2L), any(), any(), any());
+        Thread.sleep(500);
+        assertThat(checker.started).containsExactly(2L);
+        verify(results, never()).record(argThat(job -> job.monitorId() == 1L), any(), any(), any());
+        assertThat(redis.opsForList().size(key)).isZero();
+    }
+
+    @Test
     void neverRunsMoreChecksThanTheConcurrencyLimit() throws InterruptedException {
         queue.pushAll(REGION, jobs(1, 2, 3, 4, 5));
 
@@ -168,9 +196,11 @@ class CheckWorkerPoolTest {
 
     private static List<CheckJob> jobs(long... monitorIds) {
         Instant now = Instant.now();
-        return LongStream.of(monitorIds)
-                .mapToObj(id -> new CheckJob(id, MonitorType.HTTP, "https://example.com", 5000, 200, now))
-                .toList();
+        return LongStream.of(monitorIds).mapToObj(id -> job(id, now)).toList();
+    }
+
+    private static CheckJob job(long monitorId, Instant scheduledAt) {
+        return new CheckJob(monitorId, MonitorType.HTTP, "https://example.com", 5000, 200, scheduledAt);
     }
 
     /**
