@@ -146,7 +146,8 @@
 
 @media (max-width: 700px) {
   .app-shell {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) so wide content can't push the page wider than the screen */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {
@@ -457,4 +458,248 @@ select[aria-invalid='true'] {
   .field-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* Monitor detail */
+.monitor-name a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.monitor-name a:hover {
+  text-decoration: underline;
+}
+
+.monitor-name a:focus-visible,
+.breadcrumb a:focus-visible,
+.chart-focus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.detail-page {
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.breadcrumb {
+  margin: 0;
+  font-size: 13px;
+}
+
+.breadcrumb a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.detail-title {
+  min-width: 0;
+}
+
+.detail-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.target {
+  color: var(--accent);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.detail-actions .button {
+  text-decoration: none;
+}
+
+.button.danger {
+  background: transparent;
+  color: var(--down);
+  border-color: var(--down);
+}
+
+.button.danger:hover {
+  background: rgba(248, 81, 73, 0.12);
+}
+
+.confirm-panel {
+  background: rgba(248, 81, 73, 0.08);
+  border: 1px solid var(--down);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.confirm-panel p {
+  margin: 0 0 10px;
+}
+
+.status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.status-strip .beat {
+  width: 7px;
+  height: 28px;
+}
+
+.status-pill {
+  font-weight: 600;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.status-pill.up {
+  background: var(--up);
+  color: #06210d;
+}
+
+.status-pill.down {
+  background: var(--down);
+  color: #2a0705;
+}
+
+.latest-error {
+  margin: 0;
+  color: var(--down);
+  font-size: 13px;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+
+.stat-row > div {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.stat-row dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stat-row dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.stat-note {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.chart-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.chart-panel h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+/* The chart's width comes from this box, never the other way round: the SVG is redrawn
+   at whatever width the box is measured at, so the box mustn't grow to fit the SVG. */
+.chart-area {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chart-focus {
+  border-radius: 6px;
+}
+
+.chart-focus svg {
+  display: block;
+  max-width: 100%;
+}
+
+.grid-line {
+  stroke: var(--border);
+}
+
+.axis-label {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.response-line {
+  fill: none;
+  stroke: var(--up);
+  stroke-width: 1.5;
+}
+
+.down-mark {
+  fill: var(--down);
+}
+
+.chart-cursor line {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+
+.chart-cursor circle.up {
+  fill: var(--up);
+}
+
+.chart-cursor circle.down {
+  fill: var(--down);
+}
+
+.chart-readout {
+  margin: 8px 0 0;
+  font-size: 13px;
+  min-height: 1.5em;
+}
+
+.chart-summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .stat-row {
+    grid-template-columns: 1fr;
+  }
+
+  .status-strip .heartbeat {
+    display: none;
+  }
+}
+
+.response-dot {
+  fill: var(--up);
 }

@@ -17,6 +17,16 @@ export function mockApi(routes: Record<string, Handler>) {
   return fetchMock
 }
 
+// Holds a fake response until the test opens it. The gate exists before the request does,
+// so opening it works whether the page has sent its request yet or not.
+export function gate() {
+  let open: () => void = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { open: () => open(), wait: () => opened }
+}
+
 export function inMinutes(minutes: number): string {
   return new Date(Date.now() + minutes * 60_000).toISOString()
 }

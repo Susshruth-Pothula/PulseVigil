@@ -6,6 +6,7 @@ import { RequireAuth } from './auth/RequireAuth.tsx'
 import { AppLayout } from './layout/AppLayout.tsx'
 import { EditMonitorPage } from './pages/EditMonitorPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { MonitorDetailPage } from './pages/MonitorDetailPage.tsx'
 import { MonitorsPage } from './pages/MonitorsPage.tsx'
 import { NewMonitorPage } from './pages/NewMonitorPage.tsx'
 
@@ -30,6 +31,7 @@ function App() {
               </RequireAdmin>
             }
           />
+          <Route path="monitors/:id" element={<MonitorDetailPage />} />
           <Route
             path="monitors/:id/edit"
             element={

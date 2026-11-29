@@ -16,7 +16,7 @@ export function MonitorRow({ view, canEdit }: { view: MonitorView; canEdit: bool
       <span className={`status-dot ${status}`} aria-hidden="true" />
       <div className="monitor-main">
         <div className="monitor-name" title={monitor.target}>
-          {monitor.name}
+          <Link to={`/monitors/${monitor.id}`}>{monitor.name}</Link>
         </div>
         <div className="monitor-meta">
           <span className={`status-label ${status}`}>{STATUS_LABELS[status]}</span>

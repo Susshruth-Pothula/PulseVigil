@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
 import { MAX_PARALLEL_REQUESTS } from '../monitors/loadMonitors.ts'
-import { inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
 import { REFRESH_MS } from './MonitorsPage.tsx'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
@@ -156,13 +156,15 @@ describe('monitor list', () => {
   })
 
   it('keeps the same heading while loading and after loading', async () => {
-    let releaseList: () => void = () => {}
+    // The list answer waits for this gate. It exists before the request, so opening it
+    // can't happen "too early" (the page sends its request just after it shows Loading).
+    const listGate = gate()
     mockApi({
       'GET /api/auth/me': () => Response.json(admin),
-      'GET /api/monitors': () =>
-        new Promise<Response>((resolve) => {
-          releaseList = () => resolve(Response.json([]))
-        }),
+      'GET /api/monitors': async () => {
+        await listGate.wait()
+        return Response.json([])
+      },
     })
 
     renderLoggedIn()
@@ -170,7 +172,7 @@ describe('monitor list', () => {
     const headingWhileLoading = screen.getByRole('heading', { name: 'Monitors' })
 
     await act(async () => {
-      releaseList()
+      listGate.open()
     })
     await screen.findByText('No monitors yet')
 
@@ -267,19 +269,18 @@ describe('refreshing', () => {
   it("doesn't start a new refresh while the last one is still running", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let listCalls = 0
-    let releaseSlowResults: () => void = () => {}
+    const slowResults = gate()
     mockApi({
       'GET /api/auth/me': () => Response.json(admin),
       'GET /api/monitors': () => {
         listCalls++
         return Response.json([monitor(1, { name: 'API' })])
       },
-      [resultsUrl(1)]: () =>
-        listCalls === 1
-          ? Response.json(results(['UP']))
-          : new Promise<Response>((resolve) => {
-              releaseSlowResults = () => resolve(Response.json(results(['DOWN'])))
-            }),
+      [resultsUrl(1)]: async () => {
+        if (listCalls === 1) return Response.json(results(['UP']))
+        await slowResults.wait()
+        return Response.json(results(['DOWN']))
+      },
     })
 
     renderLoggedIn()
@@ -300,7 +301,7 @@ describe('refreshing', () => {
 
     // once the slow load finishes, the next refresh is planned again
     await act(async () => {
-      releaseSlowResults()
+      slowResults.open()
     })
     await waitFor(() => expect(row('API')).toHaveTextContent('Down ·'))
     await act(async () => {
