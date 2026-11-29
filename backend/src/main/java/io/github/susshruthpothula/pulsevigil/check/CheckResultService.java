@@ -28,8 +28,8 @@ public class CheckResultService {
         this.monitors = monitors;
     }
 
-    public void record(CheckJob job, Instant checkedAt, CheckOutcome outcome) {
-        CheckResult result = new CheckResult(job.monitorId(), checkedAt, outcome.status(),
+    public void record(CheckJob job, String region, Instant checkedAt, CheckOutcome outcome) {
+        CheckResult result = new CheckResult(job.monitorId(), region, checkedAt, outcome.status(),
                 outcome.responseTimeMs(), outcome.statusCode(), truncate(outcome.error()));
         try {
             results.save(result);

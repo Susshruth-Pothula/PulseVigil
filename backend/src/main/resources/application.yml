@@ -17,15 +17,20 @@ spring:
       port: ${REDIS_PORT:6379}
 
 pulsevigil:
+  # Every due check is queued once for each of these regions (comma-separated).
+  regions: ${CHECK_REGIONS:local}
   scheduler:
     enabled: true
     poll-interval-ms: 1000
     batch-size: 100
   worker:
     enabled: true
+    # the region this instance runs checks for, should be one of pulsevigil.regions
+    region: ${CHECK_REGION:local}
     concurrency: 20
     poll-timeout: 2s
   queue:
+    # each region gets its own list, e.g. pulsevigil:checks:local
     key: pulsevigil:checks
   checks:
     tls:

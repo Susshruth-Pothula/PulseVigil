@@ -15,7 +15,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
 /**
- * Takes jobs off the Redis queue and runs them, at most {@code concurrency} at a time.
+ * Takes jobs off this agent's region queue in Redis and runs them, at most {@code concurrency} at a time.
  * One dispatcher thread waits on Redis. It only takes a job when a slot is free, so jobs we can't start yet
  * stay in Redis where another instance can pick them up. Each check runs on its own virtual thread.
  */
@@ -30,6 +30,7 @@ public class CheckWorkerPool implements SmartLifecycle {
     private final CheckQueue queue;
     private final CheckRunner runner;
     private final CheckResultService results;
+    private final String region;
     private final Duration pollTimeout;
     private final Semaphore slots;
 
@@ -38,11 +39,13 @@ public class CheckWorkerPool implements SmartLifecycle {
     private ExecutorService executor;
 
     public CheckWorkerPool(CheckQueue queue, CheckRunner runner, CheckResultService results,
+                           @Value("${pulsevigil.worker.region}") String region,
                            @Value("${pulsevigil.worker.concurrency}") int concurrency,
                            @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout) {
         this.queue = queue;
         this.runner = runner;
         this.results = results;
+        this.region = CheckRegions.validName(region);
         this.pollTimeout = pollTimeout;
         this.slots = new Semaphore(concurrency);
     }
@@ -53,6 +56,7 @@ public class CheckWorkerPool implements SmartLifecycle {
             return;
         }
         running = true;
+        log.info("Running checks for region {}", region);
         executor = Executors.newVirtualThreadPerTaskExecutor();
         dispatcher = Thread.ofPlatform().name("check-dispatcher").daemon().start(this::dispatch);
     }
@@ -91,7 +95,7 @@ public class CheckWorkerPool implements SmartLifecycle {
             }
             boolean handedOff = false;
             try {
-                Optional<CheckJob> job = queue.take(pollTimeout);
+                Optional<CheckJob> job = queue.take(region, pollTimeout);
                 if (job.isPresent()) {
                     executor.execute(() -> runAndFreeSlot(job.get()));
                     handedOff = true;
@@ -121,7 +125,7 @@ public class CheckWorkerPool implements SmartLifecycle {
             }
             log.debug("Monitor {} is {} ({} ms)", job.monitorId(), outcome.status(), outcome.responseTimeMs());
             try {
-                results.record(job, checkedAt, outcome);
+                results.record(job, region, checkedAt, outcome);
             } catch (RuntimeException e) {
                 log.warn("Could not save the result for monitor {}: {}", job.monitorId(), e.getMessage());
             }

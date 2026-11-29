@@ -16,10 +16,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(properties = "pulsevigil.queue.key=" + CheckSchedulingServiceTest.QUEUE_KEY)
+@SpringBootTest(properties = {
+        "pulsevigil.queue.key=" + CheckSchedulingServiceTest.QUEUE_KEY,
+        "pulsevigil.regions=eu-test, us-test"
+})
 class CheckSchedulingServiceTest {
 
     static final String QUEUE_KEY = "pulsevigil:checks:test";
+    private static final String EU = "eu-test";
+    private static final String US = "us-test";
 
     // Far in the past, so monitors already in a local dev database are never due in these tests.
     private static final Instant NOW = Instant.parse("2000-01-01T00:01:00Z");
@@ -31,6 +36,9 @@ class CheckSchedulingServiceTest {
     private MonitorRepository monitors;
 
     @Autowired
+    private CheckQueue queue;
+
+    @Autowired
     private StringRedisTemplate redis;
 
     @Autowired
@@ -39,14 +47,14 @@ class CheckSchedulingServiceTest {
     private final List<Monitor> created = new ArrayList<>();
 
     @BeforeEach
-    void clearQueue() {
-        redis.delete(QUEUE_KEY);
+    void clearQueues() {
+        redis.delete(List.of(queue.keyFor(EU), queue.keyFor(US)));
     }
 
     @AfterEach
     void cleanUp() {
         monitors.deleteAll(created);
-        redis.delete(QUEUE_KEY);
+        redis.delete(List.of(queue.keyFor(EU), queue.keyFor(US)));
     }
 
     @Test
@@ -59,8 +67,19 @@ class CheckSchedulingServiceTest {
         int queued = schedulingService.queueDueChecks(NOW);
 
         assertThat(queued).isEqualTo(2);
-        assertThat(queuedJobs()).extracting(CheckJob::monitorId)
+        assertThat(queuedJobs(EU)).extracting(CheckJob::monitorId)
                 .containsExactlyInAnyOrder(due.getId(), late.getId());
+    }
+
+    @Test
+    void everyRegionGetsTheSameJobs() {
+        save("Due", true, NOW.minusSeconds(10));
+        save("Late", true, NOW.minusSeconds(3600));
+
+        schedulingService.queueDueChecks(NOW);
+
+        assertThat(queuedJobs(EU)).hasSize(2);
+        assertThat(queuedJobs(US)).containsExactlyElementsOf(queuedJobs(EU));
     }
 
     @Test
@@ -69,7 +88,7 @@ class CheckSchedulingServiceTest {
 
         schedulingService.queueDueChecks(NOW);
 
-        assertThat(queuedJobs()).containsExactly(
+        assertThat(queuedJobs(EU)).containsExactly(
                 new CheckJob(due.getId(), MonitorType.HTTP, "https://example.com", 5000, 200, NOW));
     }
 
@@ -90,7 +109,8 @@ class CheckSchedulingServiceTest {
 
         assertThat(schedulingService.queueDueChecks(NOW)).isEqualTo(1);
         assertThat(schedulingService.queueDueChecks(NOW)).isZero();
-        assertThat(redis.opsForList().size(QUEUE_KEY)).isEqualTo(1);
+        assertThat(redis.opsForList().size(queue.keyFor(EU))).isEqualTo(1);
+        assertThat(redis.opsForList().size(queue.keyFor(US))).isEqualTo(1);
     }
 
     private Monitor save(String name, boolean enabled, Instant nextCheckAt) {
@@ -105,8 +125,8 @@ class CheckSchedulingServiceTest {
         return monitors.findById(monitor.getId()).orElseThrow();
     }
 
-    private List<CheckJob> queuedJobs() {
-        return redis.opsForList().range(QUEUE_KEY, 0, -1).stream()
+    private List<CheckJob> queuedJobs(String region) {
+        return redis.opsForList().range(queue.keyFor(region), 0, -1).stream()
                 .map(value -> jsonMapper.readValue(value, CheckJob.class))
                 .toList();
     }

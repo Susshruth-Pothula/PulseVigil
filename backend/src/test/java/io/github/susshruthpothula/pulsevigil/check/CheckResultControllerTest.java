@@ -42,16 +42,18 @@ class CheckResultControllerTest {
     @Test
     void returnsLatestResults() throws Exception {
         when(service.latest(7L, 50)).thenReturn(List.of(
-                new CheckResultResponse(Instant.parse("2026-11-21T12:01:00Z"), CheckStatus.UP, 120, 200, null),
-                new CheckResultResponse(Instant.parse("2026-11-21T12:00:00Z"), CheckStatus.DOWN, 5000, null,
+                new CheckResultResponse(Instant.parse("2026-11-21T12:01:00Z"), "eu-central", CheckStatus.UP, 120, 200, null),
+                new CheckResultResponse(Instant.parse("2026-11-21T12:00:00Z"), "us-east", CheckStatus.DOWN, 5000, null,
                         "Timed out after 5000 ms")));
 
         mvc.perform(get("/api/monitors/7/results").header("Authorization", bearer(Role.VIEWER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].checkedAt").value("2026-11-21T12:01:00Z"))
+                .andExpect(jsonPath("$[0].region").value("eu-central"))
                 .andExpect(jsonPath("$[0].status").value("UP"))
                 .andExpect(jsonPath("$[0].statusCode").value(200))
+                .andExpect(jsonPath("$[1].region").value("us-east"))
                 .andExpect(jsonPath("$[1].status").value("DOWN"))
                 .andExpect(jsonPath("$[1].error").value("Timed out after 5000 ms"));
     }

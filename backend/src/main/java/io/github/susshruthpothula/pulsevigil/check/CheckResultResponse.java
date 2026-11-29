@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record CheckResultResponse(
         Instant checkedAt,
+        String region,
         CheckStatus status,
         int responseTimeMs,
         Integer statusCode,
@@ -12,6 +13,7 @@ public record CheckResultResponse(
     static CheckResultResponse from(CheckResult result) {
         return new CheckResultResponse(
                 result.getCheckedAt(),
+                result.getRegion(),
                 result.getStatus(),
                 result.getResponseTimeMs(),
                 result.getStatusCode(),

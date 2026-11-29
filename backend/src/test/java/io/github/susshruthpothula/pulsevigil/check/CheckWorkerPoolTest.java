@@ -34,12 +34,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "pulsevigil.worker.enabled=true",
         "pulsevigil.worker.concurrency=2",
         "pulsevigil.worker.poll-timeout=200ms",
+        "pulsevigil.worker.region=" + CheckWorkerPoolTest.REGION,
         "pulsevigil.queue.key=" + CheckWorkerPoolTest.QUEUE_KEY
 })
 @Import(CheckWorkerPoolTest.TestCheckerConfig.class)
 class CheckWorkerPoolTest {
 
     static final String QUEUE_KEY = "pulsevigil:checks:worker-test";
+    static final String REGION = "eu-test";
+    private static final String OTHER_REGION = "us-test";
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     @Autowired
@@ -57,9 +60,12 @@ class CheckWorkerPoolTest {
 
     private final RecordingChecker checker = TestCheckerConfig.CHECKER;
 
+    private String key;
+
     @BeforeEach
     void setUp() {
-        redis.delete(QUEUE_KEY);
+        key = queue.keyFor(REGION);
+        redis.delete(List.of(key, queue.keyFor(OTHER_REGION)));
         checker.reset();
         pool.start();
     }
@@ -67,18 +73,18 @@ class CheckWorkerPoolTest {
     @AfterEach
     void tearDown() {
         checker.releaseAll();
-        redis.delete(QUEUE_KEY);
+        redis.delete(List.of(key, queue.keyFor(OTHER_REGION)));
     }
 
     @Test
     void runsEveryQueuedJob() {
         checker.releaseAll();
 
-        queue.pushAll(jobs(1, 2, 3));
+        queue.pushAll(REGION, jobs(1, 2, 3));
 
         await().atMost(WAIT).until(() -> checker.finished.get() == 3);
         assertThat(checker.started).containsExactlyInAnyOrder(1L, 2L, 3L);
-        assertThat(redis.opsForList().size(QUEUE_KEY)).isZero();
+        assertThat(redis.opsForList().size(key)).isZero();
     }
 
     @Test
@@ -87,13 +93,13 @@ class CheckWorkerPoolTest {
         checker.failFor(2L);
         Instant before = Instant.now();
 
-        queue.pushAll(jobs(1, 2));
+        queue.pushAll(REGION, jobs(1, 2));
 
         verify(results, timeout(WAIT.toMillis()))
-                .record(argThat(job -> job.monitorId() == 1L), argThat(time -> !time.isBefore(before)),
+                .record(argThat(job -> job.monitorId() == 1L), eq(REGION), argThat(time -> !time.isBefore(before)),
                         eq(CheckOutcome.up(1, 200)));
         verify(results, timeout(WAIT.toMillis()))
-                .record(argThat(job -> job.monitorId() == 2L), any(),
+                .record(argThat(job -> job.monitorId() == 2L), eq(REGION), any(),
                         argThat(outcome -> outcome.status() == CheckStatus.DOWN
                                 && "simulated failure".equals(outcome.error())));
     }
@@ -102,22 +108,36 @@ class CheckWorkerPoolTest {
     void failedSaveDoesNotStopTheWorkers() {
         checker.releaseAll();
         doThrow(new IllegalStateException("database is down"))
-                .when(results).record(argThat(job -> job.monitorId() == 1L), any(), any());
+                .when(results).record(argThat(job -> job.monitorId() == 1L), any(), any(), any());
 
-        queue.pushAll(jobs(1, 2));
+        queue.pushAll(REGION, jobs(1, 2));
 
-        verify(results, timeout(WAIT.toMillis())).record(argThat(job -> job.monitorId() == 2L), any(), any());
+        verify(results, timeout(WAIT.toMillis())).record(argThat(job -> job.monitorId() == 2L), any(), any(), any());
+    }
+
+    @Test
+    void leavesJobsForOtherRegionsAlone() throws InterruptedException {
+        checker.releaseAll();
+
+        queue.pushAll(OTHER_REGION, jobs(1));
+        queue.pushAll(REGION, jobs(2));
+
+        await().atMost(WAIT).until(() -> checker.finished.get() == 1);
+        // a few more poll rounds, in case the pool would wrongly read the other list
+        Thread.sleep(500);
+        assertThat(checker.started).containsExactly(2L);
+        assertThat(redis.opsForList().size(queue.keyFor(OTHER_REGION))).isEqualTo(1);
     }
 
     @Test
     void neverRunsMoreChecksThanTheConcurrencyLimit() throws InterruptedException {
-        queue.pushAll(jobs(1, 2, 3, 4, 5));
+        queue.pushAll(REGION, jobs(1, 2, 3, 4, 5));
 
         await().atMost(WAIT).until(() -> checker.started.size() == 2);
         // give the dispatcher time to take more jobs if it wrongly would
         Thread.sleep(500);
         assertThat(checker.started).hasSize(2);
-        assertThat(redis.opsForList().size(QUEUE_KEY)).isEqualTo(3);
+        assertThat(redis.opsForList().size(key)).isEqualTo(3);
 
         checker.releaseAll();
         await().atMost(WAIT).until(() -> checker.finished.get() == 5);
@@ -129,7 +149,7 @@ class CheckWorkerPoolTest {
         checker.releaseAll();
         checker.failFor(1L);
 
-        queue.pushAll(jobs(1, 2));
+        queue.pushAll(REGION, jobs(1, 2));
 
         await().atMost(WAIT).until(() -> checker.finished.get() == 2);
         assertThat(checker.started).containsExactlyInAnyOrder(1L, 2L);
@@ -140,9 +160,9 @@ class CheckWorkerPoolTest {
         pool.stop();
         assertThat(pool.isRunning()).isFalse();
 
-        queue.pushAll(jobs(1));
+        queue.pushAll(REGION, jobs(1));
 
-        assertThat(redis.opsForList().size(QUEUE_KEY)).isEqualTo(1);
+        assertThat(redis.opsForList().size(key)).isEqualTo(1);
         assertThat(checker.started).isEmpty();
     }
 

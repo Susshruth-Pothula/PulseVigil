@@ -47,7 +47,7 @@ class CheckResultRepositoryTest {
 
     @Test
     void newResultIsSavedWithASingleInsert() {
-        CheckResult result = new CheckResult(monitor.getId(), Instant.now(), CheckStatus.UP, 42, 200, null);
+        CheckResult result = new CheckResult(monitor.getId(), "local", Instant.now(), CheckStatus.UP, 42, 200, null);
         assertThat(result.isNew()).isTrue();
 
         statistics.clear();
@@ -61,7 +61,7 @@ class CheckResultRepositoryTest {
     @Test
     void savedResultCanBeLoadedByCompositeId() {
         Instant checkedAt = Instant.parse("2026-11-19T10:15:30.123456789Z");
-        CheckResult saved = results.save(new CheckResult(monitor.getId(), checkedAt, CheckStatus.DOWN, 5000, null, "timeout"));
+        CheckResult saved = results.save(new CheckResult(monitor.getId(), "local", checkedAt, CheckStatus.DOWN, 5000, null, "timeout"));
 
         assertThat(saved.getCheckedAt()).isEqualTo(Instant.parse("2026-11-19T10:15:30.123456Z"));
 
@@ -71,6 +71,7 @@ class CheckResultRepositoryTest {
         assertThat(loaded.isNew()).isFalse();
         assertThat(loaded.getId()).isEqualTo(saved.getId());
         assertThat(loaded.getCheckedAt()).isEqualTo(saved.getCheckedAt());
+        assertThat(loaded.getRegion()).isEqualTo("local");
         assertThat(loaded.getStatus()).isEqualTo(CheckStatus.DOWN);
         assertThat(loaded.getError()).isEqualTo("timeout");
     }
@@ -78,9 +79,9 @@ class CheckResultRepositoryTest {
     @Test
     void latestResultsComeBackNewestFirst() {
         Instant now = Instant.now();
-        results.save(new CheckResult(monitor.getId(), now.minusSeconds(120), CheckStatus.UP, 30, 200, null));
-        results.save(new CheckResult(monitor.getId(), now.minusSeconds(60), CheckStatus.DOWN, 5000, null, "timeout"));
-        results.save(new CheckResult(monitor.getId(), now, CheckStatus.UP, 25, 200, null));
+        results.save(new CheckResult(monitor.getId(), "local", now.minusSeconds(120), CheckStatus.UP, 30, 200, null));
+        results.save(new CheckResult(monitor.getId(), "local", now.minusSeconds(60), CheckStatus.DOWN, 5000, null, "timeout"));
+        results.save(new CheckResult(monitor.getId(), "local", now, CheckStatus.UP, 25, 200, null));
 
         var latest = results.findByMonitorIdOrderByCheckedAtDesc(monitor.getId(), PageRequest.of(0, 2));
 

@@ -201,7 +201,7 @@ If a check takes longer than `timeoutMs`, it counts as down. A down result comes
 
 The 14 days for TLS can be changed with `pulsevigil.checks.tls.expiry-warning-days` in `application.yml`. DNS checks use the machine's own DNS servers, or a specific one if you set `pulsevigil.checks.dns.server` (e.g. `1.1.1.1`).
 
-Right now all checks run from this one backend. Checking from several regions comes later.
+Every due check is queued once for each region in `CHECK_REGIONS` (comma-separated, just `local` by default), and each region has its own queue in Redis. The backend runs the checks for the region in `CHECK_REGION` (also `local` by default), and every result is saved with the region that ran it. For now everything still runs in this one backend. Separate agents per region come next.
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))

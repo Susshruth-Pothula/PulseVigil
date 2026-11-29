@@ -13,27 +13,33 @@ public class CheckSchedulingService {
 
     private final MonitorRepository monitors;
     private final CheckQueue queue;
+    private final CheckRegions regions;
     private final int batchSize;
 
-    public CheckSchedulingService(MonitorRepository monitors, CheckQueue queue,
+    public CheckSchedulingService(MonitorRepository monitors, CheckQueue queue, CheckRegions regions,
                                   @Value("${pulsevigil.scheduler.batch-size}") int batchSize) {
         this.monitors = monitors;
         this.queue = queue;
+        this.regions = regions;
         this.batchSize = batchSize;
     }
 
     /**
-     * Queues a job for every monitor that is due and moves its next check forward.
+     * Queues a job for every monitor that is due, once in every region, and moves its next check forward.
      * Jobs go to Redis before the transaction commits. If the commit fails, a check can run twice,
      * but a due check is never lost.
      */
     @Transactional
     public int queueDueChecks(Instant now) {
         List<Monitor> due = monitors.findDueForUpdate(now, batchSize);
-        queue.pushAll(due.stream().map(monitor -> CheckJob.from(monitor, now)).toList());
+        List<CheckJob> jobs = due.stream().map(monitor -> CheckJob.from(monitor, now)).toList();
+        for (String region : regions.all()) {
+            queue.pushAll(region, jobs);
+        }
         for (Monitor monitor : due) {
             monitor.scheduleNext(nextCheckAt(monitor.getNextCheckAt(), monitor.getIntervalSeconds(), now));
         }
+        // the number of monitors queued, not jobs (that's this times the number of regions)
         return due.size();
     }
 

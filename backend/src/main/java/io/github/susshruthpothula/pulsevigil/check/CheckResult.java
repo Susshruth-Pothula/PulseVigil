@@ -30,6 +30,10 @@ public class CheckResult implements Persistable<CheckResultId> {
     @Column(name = "monitor_id", nullable = false, updatable = false)
     private Long monitorId;
 
+    // the region of the agent that ran the check
+    @Column(nullable = false, updatable = false, length = 32)
+    private String region;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private CheckStatus status;
@@ -50,12 +54,13 @@ public class CheckResult implements Persistable<CheckResultId> {
     protected CheckResult() {
     }
 
-    public CheckResult(Long monitorId, Instant checkedAt, CheckStatus status, int responseTimeMs,
+    public CheckResult(Long monitorId, String region, Instant checkedAt, CheckStatus status, int responseTimeMs,
                        Integer statusCode, String error) {
         this.id = UUID.randomUUID();
         // Postgres stores microseconds, so drop anything finer to keep the key equal to the stored row.
         this.checkedAt = checkedAt.truncatedTo(ChronoUnit.MICROS);
         this.monitorId = monitorId;
+        this.region = region;
         this.status = status;
         this.responseTimeMs = responseTimeMs;
         this.statusCode = statusCode;
@@ -81,6 +86,7 @@ public class CheckResult implements Persistable<CheckResultId> {
     public UUID getResultId() { return id; }
     public Instant getCheckedAt() { return checkedAt; }
     public Long getMonitorId() { return monitorId; }
+    public String getRegion() { return region; }
     public CheckStatus getStatus() { return status; }
     public int getResponseTimeMs() { return responseTimeMs; }
     public Integer getStatusCode() { return statusCode; }
