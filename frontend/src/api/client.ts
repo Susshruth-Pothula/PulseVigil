@@ -7,10 +7,13 @@ type LoginResponse = { token: string; tokenType: string; expiresAt: string }
 
 export class ApiError extends Error {
   readonly status: number
+  // per-field messages from a 400 validation error, e.g. { name: "must not be blank" }
+  readonly fieldErrors: Record<string, string>
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, fieldErrors: Record<string, string> = {}) {
     super(message)
     this.status = status
+    this.fieldErrors = fieldErrors
   }
 }
 
@@ -79,9 +82,16 @@ export function isAbortError(error: unknown): boolean {
 }
 
 async function errorFrom(response: Response): Promise<ApiError> {
-  // the backend sends ProblemDetail JSON with a "detail" message for most errors
-  const body = (await response.json().catch(() => null)) as { detail?: string } | null
-  return new ApiError(response.status, body?.detail ?? `Request failed (${response.status})`)
+  // the backend sends ProblemDetail JSON with a "detail" message for most errors,
+  // and validation errors add an "errors" object with one message per field
+  const body = (await response.json().catch(() => null)) as { detail?: string; errors?: unknown } | null
+  const fieldErrors: Record<string, string> = {}
+  if (body?.errors && typeof body.errors === 'object') {
+    for (const [field, message] of Object.entries(body.errors)) {
+      if (typeof message === 'string') fieldErrors[field] = message
+    }
+  }
+  return new ApiError(response.status, body?.detail ?? `Request failed (${response.status})`, fieldErrors)
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

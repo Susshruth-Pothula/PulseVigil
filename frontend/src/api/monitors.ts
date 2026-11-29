@@ -24,6 +24,30 @@ export type CheckResult = {
   error: string | null
 }
 
+// What create and update send. expectedStatus is left out (not null, not 0) when there isn't one.
+export type MonitorInput = {
+  name: string
+  type: MonitorType
+  target: string
+  intervalSeconds: number
+  timeoutMs: number
+  expectedStatus?: number
+  enabled: boolean
+}
+
+export function getMonitor(id: number, signal?: AbortSignal): Promise<Monitor> {
+  return apiFetch<Monitor>(`/api/monitors/${id}`, { signal })
+}
+
+export function createMonitor(input: MonitorInput): Promise<Monitor> {
+  return apiFetch<Monitor>('/api/monitors', { method: 'POST', body: JSON.stringify(input) })
+}
+
+// PUT replaces the whole monitor, so input always carries every field
+export function updateMonitor(id: number, input: MonitorInput): Promise<Monitor> {
+  return apiFetch<Monitor>(`/api/monitors/${id}`, { method: 'PUT', body: JSON.stringify(input) })
+}
+
 // how many past checks the list shows per monitor
 export const RECENT_CHECKS = 30
 

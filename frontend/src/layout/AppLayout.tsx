@@ -1,15 +1,21 @@
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet } from 'react-router'
 import { useAuth } from '../auth/context.ts'
 import { Logo } from './Logo.tsx'
 
 // The shell around every logged-in page: sidebar on the left, page content on the right.
 export function AppLayout() {
   const { user, logout } = useAuth()
+  const isAdmin = user?.roles.includes('ADMIN') ?? false
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <Logo />
+        {isAdmin && (
+          <Link to="/monitors/new" className="button primary new-monitor">
+            + New monitor
+          </Link>
+        )}
         <nav className="sidebar-nav" aria-label="Main">
           <NavLink to="/" end className="nav-link">
             Monitors

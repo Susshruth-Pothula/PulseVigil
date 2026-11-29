@@ -1,10 +1,13 @@
 import { Navigate, Route, Routes } from 'react-router'
 import './App.css'
 import { AuthProvider } from './auth/AuthProvider.tsx'
+import { RequireAdmin } from './auth/RequireAdmin.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
 import { AppLayout } from './layout/AppLayout.tsx'
+import { EditMonitorPage } from './pages/EditMonitorPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { MonitorsPage } from './pages/MonitorsPage.tsx'
+import { NewMonitorPage } from './pages/NewMonitorPage.tsx'
 
 function App() {
   return (
@@ -19,6 +22,22 @@ function App() {
           }
         >
           <Route index element={<MonitorsPage />} />
+          <Route
+            path="monitors/new"
+            element={
+              <RequireAdmin>
+                <NewMonitorPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="monitors/:id/edit"
+            element={
+              <RequireAdmin>
+                <EditMonitorPage />
+              </RequireAdmin>
+            }
+          />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

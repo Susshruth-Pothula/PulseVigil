@@ -87,6 +87,8 @@ describe('monitor list', () => {
     expect(row('Database')).toHaveTextContent('0%of last 2 checks')
 
     expect(row('Old site')).toHaveTextContent('Paused')
+    expect(row('Old site')).toHaveTextContent('100%of last 1 check')
+    expect(row('Old site')).not.toHaveTextContent('1 checks')
     expect(row('New site')).toHaveTextContent('Pending · HTTP · every 1 min')
     expect(within(row('New site')).getByRole('img')).toHaveAccessibleName('No checks yet')
   })
@@ -151,6 +153,30 @@ describe('monitor list', () => {
     expect(tile('Paused')).toBe('1')
     expect(tile('Pending')).toBe('0')
     expect(tile('Unknown')).toBe('1')
+  })
+
+  it('keeps the same heading while loading and after loading', async () => {
+    let releaseList: () => void = () => {}
+    mockApi({
+      'GET /api/auth/me': () => Response.json(admin),
+      'GET /api/monitors': () =>
+        new Promise<Response>((resolve) => {
+          releaseList = () => resolve(Response.json([]))
+        }),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('Loading monitors...')
+    const headingWhileLoading = screen.getByRole('heading', { name: 'Monitors' })
+
+    await act(async () => {
+      releaseList()
+    })
+    await screen.findByText('No monitors yet')
+
+    // the element isn't swapped for a new one when the content changes
+    expect(headingWhileLoading).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Monitors' })).toBe(headingWhileLoading)
   })
 
   it('shows an empty state that depends on the role', async () => {

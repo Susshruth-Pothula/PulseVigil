@@ -44,6 +44,46 @@ describe('apiFetch', () => {
     await expect(apiFetch('/api/monitors/9')).rejects.toMatchObject({ status: 404, message: 'Monitor 9 not found' })
   })
 
+  it('keeps per-field messages from a validation error', async () => {
+    saveSession('abc', inMinutes(30))
+    mockApi({
+      'POST /api/monitors': () =>
+        Response.json(
+          { detail: 'Request validation failed', errors: { name: 'must not be blank', target: 'size must be at most 2048' } },
+          { status: 400 },
+        ),
+    })
+
+    const error = await apiFetch('/api/monitors', { method: 'POST', body: '{}' }).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({
+      status: 400,
+      message: 'Request validation failed',
+      fieldErrors: { name: 'must not be blank', target: 'size must be at most 2048' },
+    })
+  })
+
+  it('still handles 403 and 500 without field errors', async () => {
+    saveSession('abc', inMinutes(30))
+    const handler = vi.fn()
+    onUnauthorized(handler)
+    mockApi({
+      'POST /api/monitors': () => new Response(null, { status: 403 }),
+      'GET /api/monitors': () => Response.json({ detail: 'Database is down' }, { status: 500 }),
+    })
+
+    await expect(apiFetch('/api/monitors', { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      status: 403,
+      message: 'Request failed (403)',
+      fieldErrors: {},
+    })
+    await expect(apiFetch('/api/monitors')).rejects.toMatchObject({ status: 500, message: 'Database is down' })
+    // neither of these ends the session
+    expect(handler).not.toHaveBeenCalled()
+    expect(sessionStore.get()?.token).toBe('abc')
+  })
+
   it('turns a failed request into a NetworkError', async () => {
     mockApi({
       'GET /api/monitors': () => {

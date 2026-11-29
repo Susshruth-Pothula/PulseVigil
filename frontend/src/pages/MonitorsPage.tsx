@@ -48,37 +48,30 @@ export function MonitorsPage() {
     setAttempt((n) => n + 1)
   }
 
-  if (views === null) {
-    return (
-      <>
-        <h1>Monitors</h1>
-        {error ? (
-          <div className="load-error" role="alert">
-            <p>Couldn't load monitors. {error}</p>
-            <button type="button" className="button ghost" onClick={retry}>
-              Try again
-            </button>
-          </div>
-        ) : (
-          <p className="muted">Loading monitors...</p>
-        )}
-      </>
-    )
-  }
-
+  // The heading and layout stay mounted in every state; only the content below them changes.
   return (
     <div className="monitors-page">
       <div className="monitors-main">
         <h1>Monitors</h1>
         <p className="muted page-intro">The latest result and the last 30 checks for each monitor.</p>
 
-        {error && (
+        {views === null && error && (
+          <div className="load-error" role="alert">
+            <p>Couldn't load monitors. {error}</p>
+            <button type="button" className="button ghost" onClick={retry}>
+              Try again
+            </button>
+          </div>
+        )}
+        {views === null && !error && <p className="muted">Loading monitors...</p>}
+
+        {views !== null && error && (
           <p className="refresh-error" role="status">
             Couldn't refresh. Showing the last loaded data. {error}
           </p>
         )}
 
-        {views.length === 0 ? (
+        {views === null ? null : views.length === 0 ? (
           <div className="empty-state">
             <h2>No monitors yet</h2>
             <p className="muted">
@@ -88,12 +81,12 @@ export function MonitorsPage() {
         ) : (
           <ul className="monitor-list">
             {views.map((view) => (
-              <MonitorRow key={view.monitor.id} view={view} />
+              <MonitorRow key={view.monitor.id} view={view} canEdit={isAdmin} />
             ))}
           </ul>
         )}
       </div>
-      <StatusSummary counts={countByStatus(views)} />
+      {views !== null && <StatusSummary counts={countByStatus(views)} />}
     </div>
   )
 }
