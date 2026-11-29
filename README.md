@@ -23,14 +23,15 @@ Still a work in progress. The full feature list and build plan is in [docs/PLAN.
 Java, Spring Boot, PostgreSQL + TimescaleDB, Redis, React + TypeScript, Docker, GitHub Actions, Kubernetes, Prometheus, Grafana, k6
 
 ## Running locally
-Right now this starts the backend (monitor API) with PostgreSQL/TimescaleDB and Redis. The other parts get added here as they're built.
+Right now this starts the backend (monitor API) with PostgreSQL/TimescaleDB and Redis, and the React dashboard. The other parts get added here as they're built.
 
 ### Prerequisites
 - Git
 - JDK 21 or newer (`java -version` should show 21+). Maven isn't needed, the repo includes the Maven wrapper.
 - Docker with Docker Compose v2 (Docker Desktop on Windows and macOS). It needs to be running.
+- Node.js 22.22 or newer (`node -v`) for the frontend. npm comes with it.
 
-Ports 5432 (PostgreSQL), 6379 (Redis) and 8080 (backend) need to be free.
+Ports 5432 (PostgreSQL), 6379 (Redis), 8080 (backend) and 5173 (frontend) need to be free.
 
 ### 1. Clone the repo
 ```bash
@@ -54,26 +55,67 @@ docker compose ps
 Both `db` and `redis` should show as `healthy`. The database data is kept in a Docker volume, so it survives `docker compose down`.
 
 ### 4. Run the backend
+The first time you start it, give it a password for the admin account. The backend creates an `admin` user with that password, but only while there are no users yet. Replace `your-password-here` with your own (at least 8 characters):
 ```bash
 cd backend
+export ADMIN_PASSWORD='your-password-here'
 ./mvnw spring-boot:run
 ```
-On Windows: `.\mvnw.cmd spring-boot:run`
+On Windows PowerShell:
+```powershell
+cd backend
+$env:ADMIN_PASSWORD = 'your-password-here'
+.\mvnw.cmd spring-boot:run
+```
+Keep the single quotes around the password, otherwise characters like `@` or `$` can break the command. After the first run the admin is saved in the database, so you don't need `ADMIN_PASSWORD` anymore.
 
-The first run takes a while because Maven downloads the dependencies. Flyway creates the tables on startup.
+The first run takes a while because Maven downloads the dependencies. Flyway creates the tables on startup. On Windows, stopping it with Ctrl+C asks `Terminate batch job (Y/N)?`, answer `Y`.
 
 ### 5. Check that it's running
 ```bash
 curl http://localhost:8080/actuator/health
 ```
-The response should contain `"status":"UP"`. Then try creating and listing a monitor:
-```bash
-curl -X POST http://localhost:8080/api/monitors -H "Content-Type: application/json" -d '{"name":"Example","type":"HTTP","target":"https://example.com"}'
-curl http://localhost:8080/api/monitors
-```
-In PowerShell use `curl.exe` instead of `curl`, or `Invoke-RestMethod`.
+The response should contain `"status":"UP"`.
 
-To run the tests (PostgreSQL and Redis need to be up): `./mvnw verify`
+Everything under `/api` needs a login. Log in with the admin password and copy the `token` from the response:
+```bash
+curl -X POST http://localhost:8080/api/auth/login -H "Content-Type: application/json" -d '{"username":"admin","password":"your-password-here"}'
+```
+Then send the token with each request, for example to create and list a monitor:
+```bash
+TOKEN=paste-the-token-here
+curl -X POST http://localhost:8080/api/monitors -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Example","type":"HTTP","target":"https://example.com"}'
+curl http://localhost:8080/api/monitors -H "Authorization: Bearer $TOKEN"
+```
+In PowerShell it's easier with `Invoke-RestMethod`, which also keeps the token for you:
+```powershell
+$login = Invoke-RestMethod -Method Post http://localhost:8080/api/auth/login -ContentType 'application/json' -Body '{"username":"admin","password":"your-password-here"}'
+$headers = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod -Method Post http://localhost:8080/api/monitors -Headers $headers -ContentType 'application/json' -Body '{"name":"Example","type":"HTTP","target":"https://example.com"}'
+Invoke-RestMethod http://localhost:8080/api/monitors -Headers $headers
+```
+
+To run the backend tests (PostgreSQL and Redis need to be up): `./mvnw verify`
+
+### 6. Run the frontend
+In a second terminal, with the backend still running:
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+Then open http://localhost:5173 and log in as `admin`.
+
+The Vite dev server passes `/api` and `/actuator` requests on to the backend at `http://localhost:8080`, so there's no CORS setup to do. If your backend runs somewhere else, set `BACKEND_URL` before `npm run dev`.
+
+What's in the dashboard so far:
+- The monitor list, with each monitor's status, its last 30 checks and how many of them were up
+- A page per monitor with a response time chart of its last 200 checks
+- Forms to add and edit monitors, and buttons to pause, resume and delete them. These are only there for admins, viewers can look but not change anything.
+
+A login lasts an hour. After that you're sent back to the login page.
+
+To run the frontend tests and checks: `npm test`, `npm run lint` and `npm run build` (the build ends up in `frontend/dist`).
 
 ### Configuration
 All settings and their defaults are listed in `.env.example`. The defaults in `.env.example`, `docker-compose.yml` and `application.yml` are the same, so it works without changing anything.
@@ -87,25 +129,46 @@ A few things to know:
   or with `export DB_PASSWORD=your-password` in bash, or in your IDE's run configuration.
 - **`DB_NAME`, `DB_USER` and `DB_PASSWORD` are only used when the database volume is created for the first time.** Changing them later doesn't change an existing database. To start over with new values, run `docker compose down -v`, which deletes the volume and all its data, then `docker compose up -d --wait` again.
 - If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
+- **`ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` only matter on the first start**, when there are no users yet. To set a new admin password later, see Troubleshooting.
+- **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
 
 ### Troubleshooting
 - **`release version 21 not supported`**: Maven is using an older JDK. Point `JAVA_HOME` at JDK 21 or newer.
 - **`password authentication failed for user "pulsevigil"`**: the backend and the database don't agree on the password. Usually `.env` was changed after the volume was already created, or the new value wasn't passed to the backend. See Configuration above.
 - **`Connection refused` on 5432 or 6379**: the containers aren't running or aren't healthy yet. Check `docker compose ps` and `docker compose logs db`.
-- **Port already in use**: something else is using 5432, 6379 or 8080. Stop it, or change the port in `docker-compose.yml` / `SERVER_PORT`.
-- To stop everything: `docker compose down` (keeps the data) or `docker compose down -v` (deletes it).
+- **Port already in use**: something else is using 5432, 6379, 8080 or 5173. Stop it, or change the port in `docker-compose.yml` / `SERVER_PORT`.
+- **"Invalid username or password" on a fresh setup**: the backend was started without `ADMIN_PASSWORD`, so no admin was created. Stop the backend, set `ADMIN_PASSWORD` and start it again.
+- **Forgot the admin password**: there's no password reset in the app yet. The backend only creates an admin when there are no users at all, so the way back is to delete the admin and let the backend create it again. That only works if the admin is the only user, so this command only deletes it in that case:
+  ```bash
+  docker compose exec -T db psql -U pulsevigil -d pulsevigil -c "delete from users where username = 'admin' and (select count(*) from users) = 1"
+  ```
+  - `DELETE 1`: the admin is gone. Stop the backend if it's running, then start it again with the new `ADMIN_PASSWORD` as in step 4. The log should say `Created the first user 'admin' as ADMIN`.
+  - `DELETE 0`: nothing was deleted, because there are other users or no user called `admin`. Deleting the admin wouldn't bring it back then. You can see who's there with `docker compose exec -T db psql -U pulsevigil -d pulsevigil -c "select username, role from users"`.
+
+  Deleting the admin also deletes the API keys it created. Monitors and their check results stay. If you set `ADMIN_USERNAME` to something else, use that name instead of `admin`.
+- **"Can't reach the server" on the login page**: the backend isn't running on port 8080, or `BACKEND_URL` points to the wrong place.
+- **Logged out after restarting the backend**: that's expected when `JWT_SECRET` isn't set, see Configuration.
+- **`npm ci` complains about the Node version**: you need Node.js 22.22 or newer.
+- To stop everything: Ctrl+C in the backend and frontend terminals, then `docker compose down` (keeps the data) or `docker compose down -v` (deletes it).
 
 ## API
+Everything under `/api` needs a login, except logging in itself. Send the token from `/api/auth/login` as `Authorization: Bearer <token>`. There are two roles: a `VIEWER` can only read (GET requests), an `ADMIN` can also create, change and delete. Without a login you get 401, with the wrong role 403.
+
 | Method | Path | What it does |
 |---|---|---|
+| POST | `/api/auth/login` | Log in with `{"username": "...", "password": "..."}`. Returns a token that's valid for an hour |
+| GET | `/api/auth/me` | Your username and roles |
 | GET | `/api/monitors` | List all monitors |
 | GET | `/api/monitors/{id}` | Get one monitor |
 | POST | `/api/monitors` | Create a monitor (201) |
 | PUT | `/api/monitors/{id}` | Replace a monitor |
 | DELETE | `/api/monitors/{id}` | Delete a monitor (204) |
 | GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
+| GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
+| POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
+| DELETE | `/api/api-keys/{id}` | Revoke an API key (204) |
 
-Request body for POST and PUT:
+Request body for monitor POST and PUT:
 ```json
 {
   "name": "Example",
@@ -118,6 +181,11 @@ Request body for POST and PUT:
 }
 ```
 `name`, `type` and `target` are required. `type` is one of `HTTP`, `TLS`, `DNS` or `TCP`. `intervalSeconds` (30-86400, default 60), `timeoutMs` (100-60000, default 5000), `expectedStatus` (100-599) and `enabled` (default true) are optional. Invalid input returns 400 with the problem for each field, and an unknown id returns 404.
+
+### API keys
+API keys are for scripts and other tools that can't log in with a password. An admin who logged in with a password can create one with `POST /api/api-keys`. The response contains the key, and that's the only time you'll see it, because only a hash of it is stored. Send it as `X-API-Key: <key>` instead of the bearer token. A key gets the role it was created with (`VIEWER` by default). API keys can't create or revoke other keys, so a leaked key can't be used to make new ones.
+
+There's no API for adding more users yet. The first admin comes from `ADMIN_PASSWORD`.
 
 ## Check types
 Each monitor gets checked on its own interval. A scheduler puts the checks that are due on a Redis queue, and workers pick them up and run them, up to 20 at a time. Every result is saved, and you can see them with the results endpoint above.
