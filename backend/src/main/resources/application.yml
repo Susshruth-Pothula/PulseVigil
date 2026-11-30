@@ -34,6 +34,10 @@ pulsevigil:
   queue:
     # each region gets its own list, e.g. pulsevigil:checks:local
     key: pulsevigil:checks
+  incidents:
+    # opens and resolves incidents from the regions' results, only in the main backend
+    enabled: true
+    evaluate-interval-ms: 10000
   checks:
     tls:
       expiry-warning-days: 14

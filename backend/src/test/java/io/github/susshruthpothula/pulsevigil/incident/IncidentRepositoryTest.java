@@ -77,7 +77,9 @@ class IncidentRepositoryTest {
         incidents.saveAndFlush(new Incident(monitor.getId(), START, 2, 2, null));
 
         assertThatThrownBy(() -> incidents.saveAndFlush(new Incident(monitor.getId(), START.plusSeconds(5), 2, 2, null)))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                // the detector skips exactly this error quietly
+                .matches(IncidentDetector::isDuplicateOpenIncident, "is the one-open-incident clash");
     }
 
     @Test
@@ -107,7 +109,19 @@ class IncidentRepositoryTest {
     @Test
     void fewerDownRegionsThanRequiredIsRejected() {
         assertThatThrownBy(() -> incidents.saveAndFlush(new Incident(monitor.getId(), START, 1, 2, null)))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                // a broken check constraint is a bug, not the expected race
+                .matches(e -> !IncidentDetector.isDuplicateOpenIncident(e), "is not the one-open-incident clash");
+    }
+
+    @Test
+    void incidentForAMonitorThatNoLongerExistsIsRejected() {
+        Long gone = monitor.getId();
+        monitors.deleteById(gone);
+
+        assertThatThrownBy(() -> incidents.saveAndFlush(new Incident(gone, START, 2, 2, null)))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .matches(e -> !IncidentDetector.isDuplicateOpenIncident(e), "is not the one-open-incident clash");
     }
 
     @Test

@@ -10,6 +10,8 @@ public interface MonitorRepository extends JpaRepository<Monitor, Long> {
 
     List<Monitor> findAllByOrderByIdAsc();
 
+    List<Monitor> findByEnabledTrueOrderByIdAsc();
+
     // SKIP LOCKED lets more than one scheduler run at the same time without taking the same monitor twice.
     @Query(value = """
             SELECT * FROM monitors

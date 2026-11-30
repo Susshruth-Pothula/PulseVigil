@@ -16,6 +16,9 @@ public class Incident {
 
     static final int MAX_CAUSE_LENGTH = 500;
 
+    /** The unique index that allows only one open incident per monitor (V8). */
+    static final String ONE_OPEN_PER_MONITOR = "uq_incidents_one_open_per_monitor";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
