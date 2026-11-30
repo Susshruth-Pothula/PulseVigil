@@ -10,7 +10,6 @@ import io.github.susshruthpothula.pulsevigil.quorum.QuorumDecision.Verdict;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +17,6 @@ import org.junit.jupiter.api.Test;
  * The rules for confirming an outage. A region's vote is its latest result inside the window,
  * and a verdict needs a majority of the configured regions (2 of 3).
  */
-@Disabled("The quorum logic comes in the next commit")
 class MajorityQuorumTest {
 
     private static final List<String> REGIONS = List.of("eu-central", "us-east", "ap-south");
