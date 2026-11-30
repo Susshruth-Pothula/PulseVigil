@@ -14,6 +14,7 @@ import java.util.List;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 class IncidentDetectorTest {
 
@@ -59,6 +60,28 @@ class IncidentDetectorTest {
                 .isTrue();
         assertThat(IncidentDetector.isDuplicateOpenIncident(new DataIntegrityViolationException("no cause"))).isFalse();
         assertThat(IncidentDetector.isDuplicateOpenIncident(new IllegalStateException("database is down"))).isFalse();
+    }
+
+    @Test
+    void versionConflictOnAnIncidentIsTheExpectedRace() {
+        Monitor changedElsewhere = monitor("Changed elsewhere");
+        Monitor fine = monitor("Fine");
+        when(monitors.findByEnabledTrueOrderByIdAsc()).thenReturn(List.of(changedElsewhere, fine));
+        when(service.evaluate(eq(changedElsewhere), any()))
+                .thenThrow(new ObjectOptimisticLockingFailureException(Incident.class.getName(), 5L));
+
+        detector.evaluateAll();
+
+        verify(service).evaluate(eq(fine), any());
+    }
+
+    @Test
+    void onlyAVersionConflictOnIncidentCountsAsTheRace() {
+        assertThat(IncidentDetector.isIncidentChangedElsewhere(
+                new ObjectOptimisticLockingFailureException(Incident.class.getName(), 5L))).isTrue();
+        assertThat(IncidentDetector.isIncidentChangedElsewhere(
+                new ObjectOptimisticLockingFailureException(Monitor.class.getName(), 5L))).isFalse();
+        assertThat(IncidentDetector.isIncidentChangedElsewhere(new IllegalStateException("database is down"))).isFalse();
     }
 
     private static Monitor monitor(String name) {

@@ -8,6 +8,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,12 @@ public class IncidentDetector {
                     log.debug("Incident for monitor {} was already opened elsewhere", monitor.getId());
                     continue;
                 }
+                if (isIncidentChangedElsewhere(e)) {
+                    // another instance (or an acknowledge) changed the incident first, the version check stopped
+                    // this change. The next round sees the new state.
+                    log.debug("Incident for monitor {} was changed elsewhere at the same time", monitor.getId());
+                    continue;
+                }
                 // anything else is unexpected, e.g. the monitor was deleted meanwhile or a broken constraint
                 log.warn("Could not evaluate incidents for monitor {}: {}", monitor.getId(), e.getMessage());
             }
@@ -55,6 +62,17 @@ public class IncidentDetector {
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             if (cause instanceof ConstraintViolationException violation
                     && Incident.ONE_OPEN_PER_MONITOR.equalsIgnoreCase(violation.getConstraintName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Only a version conflict on an incident is the expected race. Conflicts on anything else are real problems. */
+    static boolean isIncidentChangedElsewhere(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ObjectOptimisticLockingFailureException conflict
+                    && Incident.class.getName().equals(conflict.getPersistentClassName())) {
                 return true;
             }
         }

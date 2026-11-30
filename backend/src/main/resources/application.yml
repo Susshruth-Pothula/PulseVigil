@@ -38,6 +38,8 @@ pulsevigil:
     # opens and resolves incidents from the regions' results, only in the main backend
     enabled: true
     evaluate-interval-ms: 10000
+    # going down again this soon after recovering reopens the same incident (0 turns it off)
+    flap-cooldown: 5m
   checks:
     tls:
       expiry-warning-days: 14

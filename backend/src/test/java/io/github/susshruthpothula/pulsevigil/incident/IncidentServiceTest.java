@@ -3,14 +3,20 @@ package io.github.susshruthpothula.pulsevigil.incident;
 import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.DOWN;
 import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.UP;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.susshruthpothula.pulsevigil.check.CheckResult;
 import io.github.susshruthpothula.pulsevigil.check.CheckResultRepository;
+import io.github.susshruthpothula.pulsevigil.check.CheckRegions;
 import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
+import io.github.susshruthpothula.pulsevigil.common.ConflictException;
+import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.Change;
+import io.github.susshruthpothula.pulsevigil.incident.IncidentService.StatusFilter;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
+import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -168,6 +174,239 @@ class IncidentServiceTest {
         assertThat(IncidentService.windowFor(monitor)).isEqualTo(Duration.ofSeconds(125));
     }
 
+    // --- flap cooldown (5 minutes in application.yml)
+
+    @Test
+    void downAgainWithinTheCooldownReopensTheSameIncident() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plusSeconds(120);
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.REOPENED);
+
+        assertThat(allIncidents()).singleElement().satisfies(incident -> {
+            assertThat(incident.isOpen()).isTrue();
+            assertThat(incident.getStartedAt()).isEqualTo(NOW);
+            assertThat(incident.getReopenCount()).isEqualTo(1);
+            assertThat(incident.getLastReopenedAt()).isEqualTo(downAgain);
+            assertThat(incident.getCause()).isEqualTo("Connection refused");
+        });
+    }
+
+    @Test
+    void secondFlapReopensItAgain() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plusSeconds(60);
+        bothDown(downAgain, "Connection refused");
+        service.evaluate(monitor, downAgain);
+        Instant upAgain = downAgain.plusSeconds(150);
+        bothUp(upAgain);
+        assertThat(service.evaluate(monitor, upAgain)).isEqualTo(Change.RESOLVED);
+        Instant downThird = upAgain.plusSeconds(150);
+        bothDown(downThird, "Timed out after 5000 ms");
+
+        assertThat(service.evaluate(monitor, downThird)).isEqualTo(Change.REOPENED);
+        assertThat(allIncidents()).singleElement().extracting(Incident::getReopenCount).isEqualTo(2);
+    }
+
+    @Test
+    void downAfterTheCooldownOpensANewIncident() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plusSeconds(301);
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.OPENED);
+        assertThat(allIncidents()).hasSize(2);
+    }
+
+    @Test
+    void exactlyAtTheEndOfTheCooldownOpensANewIncident() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plus(Duration.ofMinutes(5));
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.OPENED);
+    }
+
+    @Test
+    void unknownWithinTheCooldownDoesntReopen() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant later = resolvedAt.plusSeconds(120);
+        results.save(new CheckResult(monitor.getId(), "eu-test", later.minusSeconds(10), DOWN, 5000, null, "x"));
+
+        assertThat(service.evaluate(monitor, later)).isEqualTo(Change.NONE);
+        assertThat(allIncidents()).singleElement().extracting(Incident::isOpen).isEqualTo(false);
+    }
+
+    @Test
+    void zeroCooldownNeverReopens(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
+                                  @Autowired CheckRegions regions) {
+        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO);
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plusSeconds(60);
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(noCooldown.evaluate(monitor, downAgain)).isEqualTo(Change.OPENED);
+    }
+
+    // another instance with a clock 3 s ahead resolved it, so resolved_at is after our now
+    @Test
+    void zeroCooldownDoesntReopenEvenIfResolvedAtIsAheadOfOurClock(@Autowired IncidentRepository repo,
+                                                                    @Autowired OutageQuorum quorum,
+                                                                    @Autowired CheckRegions regions) {
+        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO);
+        resolvedAheadOfOurClock();
+        bothDown(NOW, "Connection refused");
+
+        assertThat(noCooldown.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
+        assertThat(allIncidents()).hasSize(2);
+    }
+
+    @Test
+    void withACooldownTheSameSkewReopensAtTheResolveTime() {
+        Incident resolved = resolvedAheadOfOurClock();
+        bothDown(NOW, "Connection refused");
+
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.REOPENED);
+        // never before resolved_at, even though our clock is behind
+        assertThat(openIncident().getLastReopenedAt()).isEqualTo(resolved.getResolvedAt());
+    }
+
+    @Test
+    void causeIgnoresARegionThatFailedAndRecovered() {
+        result("eu-test", DOWN, 8, "eu-test blip");
+        result("eu-test", UP, 2, null);
+        result("us-test", DOWN, 20, "Connection refused");
+        result("ap-test", DOWN, 25, "Timed out after 5000 ms");
+
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
+
+        // the newest error of a region that's still down, not eu-test's older failure
+        assertThat(openIncident().getCause()).isEqualTo("Connection refused");
+    }
+
+    @Test
+    void negativeCooldownStopsStartup(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
+                                      @Autowired CheckRegions regions) {
+        assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void reopenedIncidentKeepsItsAcknowledgement() {
+        bothDown(NOW, "Connection refused");
+        service.evaluate(monitor, NOW);
+        service.acknowledge(openIncident().getId(), "admin", NOW.plusSeconds(30));
+        Instant up = NOW.plusSeconds(300);
+        bothUp(up);
+        service.evaluate(monitor, up);
+        Instant downAgain = up.plusSeconds(60);
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.REOPENED);
+        assertThat(openIncident().getAcknowledgedBy()).isEqualTo("admin");
+    }
+
+    // --- acknowledge
+
+    @Test
+    void acknowledgeAnOpenIncident() {
+        Incident open = incidents.save(new Incident(monitor.getId(), NOW, 2, 2, null));
+
+        IncidentResponse response = service.acknowledge(open.getId(), "admin", NOW.plusSeconds(30));
+
+        assertThat(response.acknowledgedBy()).isEqualTo("admin");
+        assertThat(response.acknowledgedAt()).isEqualTo(NOW.plusSeconds(30));
+        assertThat(response.monitorName()).isEqualTo("Example");
+        assertThat(openIncident().getAcknowledgedBy()).isEqualTo("admin");
+    }
+
+    @Test
+    void acknowledgingAgainKeepsTheFirst() {
+        Incident open = incidents.save(new Incident(monitor.getId(), NOW, 2, 2, null));
+        service.acknowledge(open.getId(), "admin", NOW.plusSeconds(30));
+
+        IncidentResponse response = service.acknowledge(open.getId(), "api-key:pv_abc12345", NOW.plusSeconds(90));
+
+        assertThat(response.acknowledgedBy()).isEqualTo("admin");
+        assertThat(response.acknowledgedAt()).isEqualTo(NOW.plusSeconds(30));
+    }
+
+    @Test
+    void resolvedIncidentCantBeAcknowledged() {
+        Incident incident = new Incident(monitor.getId(), NOW, 2, 2, null);
+        incident.resolve(NOW.plusSeconds(60));
+        Incident resolved = incidents.save(incident);
+
+        assertThatThrownBy(() -> service.acknowledge(resolved.getId(), "admin", NOW.plusSeconds(90)))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void unknownIncidentIsNotFound() {
+        assertThatThrownBy(() -> service.acknowledge(Long.MAX_VALUE, "admin", NOW))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    // --- listing
+
+    @Test
+    void listFiltersByStatusAndNamesTheMonitor() {
+        Incident old = new Incident(monitor.getId(), NOW.minusSeconds(3600), 2, 2, null);
+        old.resolve(NOW.minusSeconds(3000));
+        Incident resolved = incidents.save(old);
+        Incident open = incidents.save(new Incident(monitor.getId(), NOW, 3, 2, "Connection refused"));
+
+        assertThat(service.list(StatusFilter.OPEN, 500)).extracting(IncidentResponse::id)
+                .contains(open.getId()).doesNotContain(resolved.getId());
+        assertThat(service.list(StatusFilter.RESOLVED, 500)).extracting(IncidentResponse::id)
+                .contains(resolved.getId()).doesNotContain(open.getId());
+        assertThat(service.list(StatusFilter.ALL, 500))
+                .filteredOn(response -> response.monitorId() == monitor.getId())
+                .extracting(IncidentResponse::id, IncidentResponse::monitorName, IncidentResponse::open)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(open.getId(), "Example", true),
+                        org.assertj.core.groups.Tuple.tuple(resolved.getId(), "Example", false));
+    }
+
+    @Test
+    void monitorHistoryIsNewestFirstAndUnknownMonitorIsNotFound() {
+        Incident first = new Incident(monitor.getId(), NOW, 2, 2, null);
+        first.resolve(NOW.plusSeconds(60));
+        incidents.save(first);
+        incidents.save(new Incident(monitor.getId(), NOW.plusSeconds(600), 2, 2, null));
+
+        assertThat(service.forMonitor(monitor.getId(), 10)).extracting(IncidentResponse::startedAt)
+                .containsExactly(NOW.plusSeconds(600), NOW);
+        assertThatThrownBy(() -> service.forMonitor(Long.MAX_VALUE, 10)).isInstanceOf(NotFoundException.class);
+    }
+
+    // DOWN at NOW, UP five minutes later. Returns when it was resolved.
+    private Instant outageThenRecovery() {
+        bothDown(NOW, "Timed out after 5000 ms");
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
+        Instant up = NOW.plusSeconds(300);
+        bothUp(up);
+        assertThat(service.evaluate(monitor, up)).isEqualTo(Change.RESOLVED);
+        return up;
+    }
+
+    private Incident resolvedAheadOfOurClock() {
+        Incident incident = new Incident(monitor.getId(), NOW.minusSeconds(300), 2, 2, null);
+        incident.resolve(NOW.plusSeconds(3));
+        return incidents.saveAndFlush(incident);
+    }
+
+    private void bothDown(Instant now, String error) {
+        results.save(new CheckResult(monitor.getId(), "eu-test", now.minusSeconds(20), DOWN, 5000, null, error));
+        results.save(new CheckResult(monitor.getId(), "us-test", now.minusSeconds(10), DOWN, 5000, null, error));
+    }
+
+    private void bothUp(Instant now) {
+        results.save(new CheckResult(monitor.getId(), "eu-test", now.minusSeconds(20), UP, 100, 200, null));
+        results.save(new CheckResult(monitor.getId(), "us-test", now.minusSeconds(10), UP, 100, 200, null));
+    }
+
     private void result(String region, CheckStatus status, int secondsAgo, String error) {
         results.save(new CheckResult(monitor.getId(), region, NOW.minusSeconds(secondsAgo), status,
                 status == UP ? 100 : 5000, status == UP ? 200 : null, error));
@@ -183,6 +422,6 @@ class IncidentServiceTest {
     }
 
     private List<Incident> allIncidents() {
-        return incidents.findByMonitorIdOrderByStartedAtDesc(monitor.getId(), PageRequest.of(0, 10));
+        return incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 10));
     }
 }

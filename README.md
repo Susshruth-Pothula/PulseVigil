@@ -164,6 +164,9 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | PUT | `/api/monitors/{id}` | Replace a monitor |
 | DELETE | `/api/monitors/{id}` | Delete a monitor (204) |
 | GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
+| GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
+| GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
+| POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
 | GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
 | POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
 | DELETE | `/api/api-keys/{id}` | Revoke an API key (204) |

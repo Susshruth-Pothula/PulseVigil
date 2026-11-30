@@ -14,7 +14,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
+// Not @Transactional on purpose: every repository call gets its own persistence context,
+// so loading the same incident twice gives two separate copies, like two instances would have.
 @SpringBootTest
 class IncidentRepositoryTest {
 
@@ -25,6 +29,9 @@ class IncidentRepositoryTest {
 
     @Autowired
     private MonitorRepository monitors;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private Monitor monitor;
 
@@ -90,7 +97,7 @@ class IncidentRepositoryTest {
 
         incidents.saveAndFlush(new Incident(monitor.getId(), START.plusSeconds(120), 2, 2, null));
 
-        assertThat(incidents.findByMonitorIdOrderByStartedAtDesc(monitor.getId(), PageRequest.of(0, 10))).hasSize(2);
+        assertThat(incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 10))).hasSize(2);
     }
 
     @Test
@@ -132,7 +139,7 @@ class IncidentRepositoryTest {
             incidents.save(incident);
         }
 
-        assertThat(incidents.findByMonitorIdOrderByStartedAtDesc(monitor.getId(), PageRequest.of(0, 2)))
+        assertThat(incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 2)))
                 .extracting(Incident::getStartedAt)
                 .containsExactly(START.plusSeconds(1200), START.plusSeconds(600));
     }
@@ -144,5 +151,107 @@ class IncidentRepositoryTest {
         monitors.deleteById(monitor.getId());
 
         assertThat(incidents.findById(saved.getId())).isEmpty();
+    }
+
+    // --- ordering
+
+    @Test
+    void sameStartTimeIsOrderedByIdNewestFirst() {
+        Incident first = resolvedIncident(START, 60);
+        Incident second = resolvedIncident(START, 120);
+
+        assertThat(incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 10)))
+                .extracting(Incident::getId).containsExactly(second.getId(), first.getId());
+        assertThat(incidents.findFirstByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId()))
+                .get().extracting(Incident::getId).isEqualTo(second.getId());
+    }
+
+    @Test
+    void latestIncidentIsTheNewestByStartTime() {
+        Incident older = resolvedIncident(START, 60);
+        Incident newer = resolvedIncident(START.plusSeconds(600), 60);
+
+        assertThat(incidents.findFirstByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId()))
+                .get().extracting(Incident::getId).isEqualTo(newer.getId()).isNotEqualTo(older.getId());
+    }
+
+    // --- new constraints (written with plain SQL, since the entity never produces these states)
+
+    @Test
+    void acknowledgedAtWithoutWhoIsRejected() {
+        Incident incident = incidents.save(new Incident(monitor.getId(), START, 2, 2, null));
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE incidents SET acknowledged_at = now() WHERE id = ?", incident.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void reopenedBeforeItStartedIsRejected() {
+        Incident incident = incidents.save(new Incident(monitor.getId(), START, 2, 2, null));
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE incidents SET last_reopened_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(START.minusSeconds(1)), incident.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    // --- optimistic locking: two copies of the same row, changed one after the other
+
+    @Test
+    void secondReopenFromAStaleCopyFailsAndLosesNothing() {
+        Incident resolved = resolvedIncident(START, 240);
+        Incident copyA = incidents.findById(resolved.getId()).orElseThrow();
+        Incident copyB = incidents.findById(resolved.getId()).orElseThrow();
+        assertThat(copyA).isNotSameAs(copyB);
+
+        copyA.reopen(START.plusSeconds(300), 3, 2, "seen by A");
+        incidents.saveAndFlush(copyA);
+        copyB.reopen(START.plusSeconds(301), 2, 2, "seen by B");
+
+        assertThatThrownBy(() -> incidents.saveAndFlush(copyB))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class)
+                // the detector skips exactly this conflict quietly
+                .matches(IncidentDetector::isIncidentChangedElsewhere, "is a version conflict on Incident");
+
+        Incident stored = incidents.findById(resolved.getId()).orElseThrow();
+        assertThat(stored.getReopenCount()).isEqualTo(1);
+        assertThat(stored.getLastReopenedAt()).isEqualTo(START.plusSeconds(300));
+        assertThat(stored.getCause()).isEqualTo("seen by A");
+        assertThat(stored.getDownRegions()).isEqualTo(3);
+    }
+
+    @Test
+    void acknowledgeFromAStaleCopyCantUndoAResolve() {
+        Incident open = incidents.save(new Incident(monitor.getId(), START, 2, 2, null));
+        Incident detectorCopy = incidents.findById(open.getId()).orElseThrow();
+        Incident adminCopy = incidents.findById(open.getId()).orElseThrow();
+
+        detectorCopy.resolve(START.plusSeconds(120));
+        incidents.saveAndFlush(detectorCopy);
+        // the admin's copy still looks open, so acknowledging it works in memory
+        adminCopy.acknowledge("admin", START.plusSeconds(121));
+
+        assertThatThrownBy(() -> incidents.saveAndFlush(adminCopy))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+
+        Incident stored = incidents.findById(open.getId()).orElseThrow();
+        assertThat(stored.getResolvedAt()).isEqualTo(START.plusSeconds(120));
+        assertThat(stored.isAcknowledged()).isFalse();
+    }
+
+    @Test
+    void everySaveBumpsTheVersion() {
+        Incident incident = incidents.save(new Incident(monitor.getId(), START, 2, 2, null));
+        long before = incident.getVersion();
+
+        incident.acknowledge("admin", START.plusSeconds(10));
+        Incident saved = incidents.saveAndFlush(incident);
+
+        assertThat(saved.getVersion()).isEqualTo(before + 1);
+    }
+
+    private Incident resolvedIncident(Instant start, int resolvedAfterSeconds) {
+        Incident incident = new Incident(monitor.getId(), start, 2, 2, null);
+        incident.resolve(start.plusSeconds(resolvedAfterSeconds));
+        return incidents.saveAndFlush(incident);
     }
 }
