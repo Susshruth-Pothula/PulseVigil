@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
+import type { Incident } from '../api/incidents.ts'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
 import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
 import { REFRESH_MS } from './MonitorsPage.tsx'
@@ -115,6 +116,103 @@ describe('monitor detail page', () => {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
     }
+  })
+})
+
+describe('incidents section', () => {
+  const incidentsUrl = 'GET /api/monitors/7/incidents?limit=10'
+  const incident: Incident = {
+    id: 5,
+    monitorId: 7,
+    monitorName: 'Shop',
+    open: true,
+    startedAt: '2026-12-01T10:00:00Z',
+    resolvedAt: null,
+    downRegions: 2,
+    requiredRegions: 2,
+    cause: 'Connection refused',
+    reopenCount: 0,
+    lastReopenedAt: null,
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+  }
+
+  it("lists the monitor's incidents and lets an admin acknowledge one", async () => {
+    let current = incident
+    mockApi({
+      'GET /api/auth/me': () => Response.json(admin),
+      'GET /api/monitors/7': () => Response.json(shop),
+      [resultsUrl]: () => Response.json(results([['DOWN', 5000, 'Connection refused']])),
+      [incidentsUrl]: () => Response.json([current]),
+      'POST /api/incidents/5/acknowledge': () => {
+        current = { ...incident, acknowledgedAt: '2026-12-01T10:05:00Z', acknowledgedBy: 'admin' }
+        return Response.json(current)
+      },
+    })
+
+    renderAt('/monitors/7')
+
+    const section = await screen.findByRole('region', { name: 'Incidents' })
+    expect(await within(section).findByText('Ongoing')).toBeInTheDocument()
+    // the monitor's own page doesn't link to itself
+    expect(within(section).queryByRole('link', { name: 'Shop' })).not.toBeInTheDocument()
+    fireEvent.click(within(section).getByRole('button', { name: 'Acknowledge' }))
+    expect(await within(section).findByText(/Acknowledged by admin at/)).toBeInTheDocument()
+  })
+
+  // regression: the list (and with it the acknowledge message) used to be replaced by
+  // "Couldn't load incidents." when the reload after a 409 failed
+  it('keeps the incidents and the 409 message when the reload after it fails', async () => {
+    let incidentLoads = 0
+    mockApi({
+      'GET /api/auth/me': () => Response.json(admin),
+      'GET /api/monitors/7': () => Response.json(shop),
+      [resultsUrl]: () => Response.json(results([['DOWN', 5000, 'Connection refused']])),
+      [incidentsUrl]: () =>
+        incidentLoads++ === 0 ? Response.json([incident]) : Response.json({ detail: 'boom' }, { status: 500 }),
+      'POST /api/incidents/5/acknowledge': () =>
+        Response.json({ detail: 'Incident 5 is already resolved' }, { status: 409 }),
+    })
+
+    renderAt('/monitors/7')
+    const section = await screen.findByRole('region', { name: 'Incidents' })
+    fireEvent.click(await within(section).findByRole('button', { name: 'Acknowledge' }))
+
+    expect(await within(section).findByText("Couldn't refresh incidents. Showing the last loaded ones.")).toBeInTheDocument()
+    expect(incidentLoads).toBe(2)
+    expect(within(section).getByRole('alert')).toHaveTextContent(
+      "This incident could not be acknowledged because its state changed or it no longer exists.",
+    )
+    expect(within(section).getByText('Connection refused')).toBeInTheDocument()
+    expect(within(section).getByText('Ongoing')).toBeInTheDocument()
+    expect(within(section).queryByText("Couldn't load incidents.")).not.toBeInTheDocument()
+  })
+
+  it('says when the monitor has had no incidents', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors/7': () => Response.json(shop),
+      [resultsUrl]: () => Response.json(results([['UP', 100]])),
+    })
+
+    renderAt('/monitors/7')
+
+    const section = await screen.findByRole('region', { name: 'Incidents' })
+    expect(within(section).getByText('No incidents for this monitor yet.')).toBeInTheDocument()
+  })
+
+  it("still shows the monitor when its incidents can't be loaded", async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors/7': () => Response.json(shop),
+      [resultsUrl]: () => Response.json(results([['UP', 100]])),
+      [incidentsUrl]: () => Response.json({ detail: 'boom' }, { status: 500 }),
+    })
+
+    renderAt('/monitors/7')
+
+    expect(await screen.findByText("Couldn't load incidents.")).toBeInTheDocument()
+    expect(screen.getByText('Up', { selector: '.status-pill' })).toBeInTheDocument()
   })
 })
 

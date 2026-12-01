@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isAbortError } from '../api/client.ts'
+import { listIncidents, OPEN_COUNT_LIMIT } from '../api/incidents.ts'
 import { useAuth } from '../auth/context.ts'
 import { loadMonitorViews } from '../monitors/loadMonitors.ts'
 import { MonitorRow } from '../monitors/MonitorRow.tsx'
@@ -14,6 +15,7 @@ export function MonitorsPage() {
   const isAdmin = user?.roles.includes('ADMIN') ?? false
 
   const [views, setViews] = useState<MonitorView[] | null>(null)
+  const [openIncidents, setOpenIncidents] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
@@ -23,8 +25,16 @@ export function MonitorsPage() {
 
     async function load() {
       try {
-        const loaded = await loadMonitorViews(controller.signal)
+        const [loaded, open] = await Promise.all([
+          loadMonitorViews(controller.signal),
+          // the count is extra: if it fails, the monitors still show
+          listIncidents('open', OPEN_COUNT_LIMIT, controller.signal).catch((err: unknown) => {
+            if (isAbortError(err)) throw err
+            return null
+          }),
+        ])
         setViews(loaded)
+        setOpenIncidents(open === null ? null : open.length)
         setError(null)
       } catch (err) {
         if (controller.signal.aborted || isAbortError(err)) return
@@ -86,7 +96,7 @@ export function MonitorsPage() {
           </ul>
         )}
       </div>
-      {views !== null && <StatusSummary counts={countByStatus(views)} />}
+      {views !== null && <StatusSummary counts={countByStatus(views)} openIncidents={openIncidents} />}
     </div>
   )
 }

@@ -1,8 +1,10 @@
+import { Link } from 'react-router'
 import { STATUS_LABELS, type MonitorStatus, type StatusCounts } from './status.ts'
 
 const ORDER: MonitorStatus[] = ['down', 'up', 'paused', 'pending', 'unknown']
 
-export function StatusSummary({ counts }: { counts: StatusCounts }) {
+// openIncidents is null when they couldn't be loaded; the monitor counts still show.
+export function StatusSummary({ counts, openIncidents }: { counts: StatusCounts; openIncidents: number | null }) {
   return (
     <section className="summary-panel" aria-labelledby="summary-title">
       <h2 id="summary-title">Current status</h2>
@@ -14,6 +16,10 @@ export function StatusSummary({ counts }: { counts: StatusCounts }) {
           </div>
         ))}
       </dl>
+      <Link to="/incidents" className={`incident-tile${openIncidents ? ' has-open' : ''}`}>
+        <span>Ongoing incidents</span>
+        <strong>{openIncidents ?? '–'}</strong>
+      </Link>
     </section>
   )
 }

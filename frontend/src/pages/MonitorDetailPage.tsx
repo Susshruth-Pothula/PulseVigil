@@ -10,14 +10,18 @@ import {
   type CheckResult,
   type Monitor,
 } from '../api/monitors.ts'
+import { monitorIncidents, type Incident } from '../api/incidents.ts'
 import { useAuth } from '../auth/context.ts'
+import { IncidentList } from '../incidents/IncidentList.tsx'
 import { summarize } from '../monitors/chartGeometry.ts'
 import { HeartbeatBars } from '../monitors/HeartbeatBars.tsx'
 import { ResponseTimeChart } from '../monitors/ResponseTimeChart.tsx'
 import { formatInterval, STATUS_LABELS, statusOf, successRate } from '../monitors/status.ts'
 import { REFRESH_MS } from './MonitorsPage.tsx'
 
-type Loaded = { monitor: Monitor; results: CheckResult[] }
+// incidents is null when they couldn't be loaded yet; the rest of the page still shows.
+// incidentsStale means the last refresh of them failed and the ones shown are from before.
+type Loaded = { monitor: Monitor; results: CheckResult[]; incidents: Incident[] | null; incidentsStale: boolean }
 
 function actionMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) return "You don't have permission to change monitors."
@@ -53,11 +57,22 @@ export function MonitorDetailPage() {
 
     async function load() {
       try {
-        const [monitor, results] = await Promise.all([
+        const [monitor, results, incidents] = await Promise.all([
           getMonitor(id, controller.signal),
           recentResults(id, controller.signal, CHART_CHECKS),
+          monitorIncidents(id, controller.signal).catch((err: unknown) => {
+            if (isAbortError(err)) throw err
+            return null
+          }),
         ])
-        setData({ monitor, results })
+        // If only the incidents failed, keep showing the ones already on screen instead of
+        // replacing the list, so a message under them (e.g. a failed acknowledge) stays too.
+        setData((previous) => ({
+          monitor,
+          results,
+          incidents: incidents ?? previous?.incidents ?? null,
+          incidentsStale: incidents === null && (previous?.incidents ?? null) !== null,
+        }))
         setError(null)
       } catch (err) {
         if (controller.signal.aborted || isAbortError(err)) return
@@ -241,6 +256,26 @@ export function MonitorDetailPage() {
           </dl>
 
           <ResponseTimeChart results={data.results} intervalSeconds={data.monitor.intervalSeconds} />
+
+          <section className="incidents-panel" aria-labelledby="incidents-title">
+            <h2 id="incidents-title">Incidents</h2>
+            {data.incidentsStale && (
+              <p className="refresh-error" role="status">
+                Couldn't refresh incidents. Showing the last loaded ones.
+              </p>
+            )}
+            {data.incidents === null ? (
+              <p className="muted">Couldn't load incidents.</p>
+            ) : (
+              <IncidentList
+                incidents={data.incidents}
+                canAcknowledge={isAdmin}
+                showMonitor={false}
+                onChanged={() => setAttempt((n) => n + 1)}
+                empty={<p className="muted">No incidents for this monitor yet.</p>}
+              />
+            )}
+          </section>
         </>
       )}
     </div>

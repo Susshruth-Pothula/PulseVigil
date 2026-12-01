@@ -703,3 +703,159 @@ select[aria-invalid='true'] {
 .response-dot {
   fill: var(--up);
 }
+
+/* Incidents */
+.incidents-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.filter-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.filter-tab {
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 14px;
+  cursor: pointer;
+}
+
+.filter-tab:hover {
+  color: var(--text);
+}
+
+.filter-tab.active {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.filter-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.incident-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.incident-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.incident-row.open {
+  border-left: 3px solid var(--down);
+}
+
+.incident-row .status-pill {
+  text-align: center;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+.incident-main {
+  min-width: 0;
+}
+
+.incident-main p {
+  margin: 0;
+}
+
+.incident-monitor {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.incident-monitor:hover {
+  text-decoration: underline;
+}
+
+.incident-monitor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.incident-cause {
+  overflow-wrap: anywhere;
+}
+
+.incident-meta {
+  font-size: 12px;
+}
+
+.incident-ack {
+  font-size: 12px;
+  color: var(--warn);
+}
+
+.incident-tile {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.incident-tile strong {
+  font-size: 16px;
+}
+
+.incident-tile.has-open {
+  background: rgba(248, 81, 73, 0.12);
+  color: var(--down);
+}
+
+.incident-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.incidents-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.incidents-panel h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.incidents-panel .incident-row {
+  background: var(--panel-2);
+}
+
+@media (max-width: 700px) {
+  .incident-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .incident-row .status-pill {
+    justify-self: start;
+  }
+}

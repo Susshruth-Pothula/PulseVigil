@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
+import type { Incident } from '../api/incidents.ts'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
 import { MAX_PARALLEL_REQUESTS } from '../monitors/loadMonitors.ts'
 import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
@@ -238,6 +239,55 @@ describe('monitor list', () => {
 
     expect(await screen.findByText('Monitor 10')).toBeInTheDocument()
     expect(mostAtOnce).toBe(MAX_PARALLEL_REQUESTS)
+  })
+})
+
+describe('ongoing incidents in the summary', () => {
+  const openCountUrl = 'GET /api/incidents?status=open&limit=500'
+  const incident: Incident = {
+    id: 5,
+    monitorId: 7,
+    monitorName: 'Shop',
+    open: true,
+    startedAt: '2026-12-01T10:00:00Z',
+    resolvedAt: null,
+    downRegions: 2,
+    requiredRegions: 2,
+    cause: 'Connection refused',
+    reopenCount: 0,
+    lastReopenedAt: null,
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+  }
+
+  it('shows how many incidents are ongoing, linking to the incidents page', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1)]),
+      [resultsUrl(1)]: () => Response.json(results(['DOWN'])),
+      [openCountUrl]: () => Response.json([incident, { ...incident, id: 6, monitorId: 8 }]),
+    })
+
+    renderLoggedIn()
+
+    const link = await screen.findByRole('link', { name: /Ongoing incidents/ })
+    await waitFor(() => expect(link).toHaveTextContent('Ongoing incidents2'))
+    expect(link).toHaveAttribute('href', '/incidents')
+  })
+
+  it("still shows the monitors when incidents can't be loaded", async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1)]),
+      [resultsUrl(1)]: () => Response.json(results(['UP'])),
+      [openCountUrl]: () => Response.json({ detail: 'boom' }, { status: 500 }),
+    })
+
+    renderLoggedIn()
+
+    expect(await screen.findByText('Monitor 1')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Ongoing incidents/ })).toHaveTextContent('Ongoing incidents–')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 

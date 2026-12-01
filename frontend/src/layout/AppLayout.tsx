@@ -20,6 +20,9 @@ export function AppLayout() {
           <NavLink to="/" end className="nav-link">
             Monitors
           </NavLink>
+          <NavLink to="/incidents" className="nav-link">
+            Incidents
+          </NavLink>
         </nav>
         <div className="sidebar-footer">
           <div className="current-user">
