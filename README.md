@@ -167,6 +167,11 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
 | GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
 | POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
+| GET | `/api/webhooks` | List webhooks (admins only, since webhook URLs often contain a token) |
+| GET | `/api/webhooks/{id}` | Get one webhook (admins only) |
+| POST | `/api/webhooks` | Add a webhook with `{"name": "Team chat", "url": "https://...", "reminderMinutes": 30}` (201). `reminderMinutes` is optional (5-1440). The response has the signing secret, it's only shown this once |
+| PUT | `/api/webhooks/{id}` | Change a webhook's name, URL, `enabled` or `reminderMinutes`. The secret stays the same |
+| DELETE | `/api/webhooks/{id}` | Delete a webhook (204) |
 | GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
 | POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
 | DELETE | `/api/api-keys/{id}` | Revoke an API key (204) |

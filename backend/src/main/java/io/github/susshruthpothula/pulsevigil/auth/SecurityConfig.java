@@ -61,6 +61,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").authenticated()
                         // checked before the GET rule below, otherwise viewers could list keys
                         .requestMatchers("/api/api-keys/**").access(adminLoggedInWithPassword())
+                        // webhook URLs often have a token in them, so viewers can't read them either
+                        .requestMatchers("/api/webhooks/**").hasRole(Role.ADMIN.name())
                         // viewers can read, only admins can create, change or delete
                         .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.ADMIN.name(), Role.VIEWER.name())
                         .requestMatchers("/api/**").hasRole(Role.ADMIN.name())
