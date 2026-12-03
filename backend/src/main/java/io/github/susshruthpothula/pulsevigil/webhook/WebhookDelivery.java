@@ -54,6 +54,10 @@ public class WebhookDelivery {
     @Column(name = "last_attempt_at")
     private Instant lastAttemptAt;
 
+    // only set while PENDING: when it may be sent (again)
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
     protected WebhookDelivery() {
     }
 
@@ -64,18 +68,34 @@ public class WebhookDelivery {
         this.payload = payload;
         this.status = Status.PENDING;
         this.createdAt = createdAt.truncatedTo(ChronoUnit.MICROS);
+        this.nextAttemptAt = this.createdAt;
     }
 
     void markSent(int responseStatus) {
         this.status = Status.SENT;
         this.responseStatus = responseStatus;
         this.error = null;
+        this.nextAttemptAt = null;
     }
 
+    /** Final: no more attempts. */
     void markFailed(Integer responseStatus, String error) {
         this.status = Status.FAILED;
         this.responseStatus = responseStatus;
-        this.error = error == null || error.length() <= MAX_ERROR_LENGTH ? error : error.substring(0, MAX_ERROR_LENGTH);
+        this.error = cut(error);
+        this.nextAttemptAt = null;
+    }
+
+    /** This attempt failed, try again at {@code at}. Keeps the failure so it shows what's going on meanwhile. */
+    void retryAt(Instant at, Integer responseStatus, String error) {
+        this.status = Status.PENDING;
+        this.responseStatus = responseStatus;
+        this.error = cut(error);
+        this.nextAttemptAt = at.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static String cut(String error) {
+        return error == null || error.length() <= MAX_ERROR_LENGTH ? error : error.substring(0, MAX_ERROR_LENGTH);
     }
 
     public Long getId() { return id; }
@@ -89,4 +109,5 @@ public class WebhookDelivery {
     public String getError() { return error; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getLastAttemptAt() { return lastAttemptAt; }
+    public Instant getNextAttemptAt() { return nextAttemptAt; }
 }

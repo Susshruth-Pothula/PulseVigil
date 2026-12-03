@@ -18,6 +18,8 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
@@ -29,7 +31,7 @@ import org.apache.hc.core5.util.Timeout;
  *       the addresses it returned (TLS still checks the certificate against the hostname from the URL),</li>
  *   <li>redirects are not followed, a 3xx is just a failed delivery,</li>
  *   <li>no proxy and no system properties, no retries here, no cookies,</li>
- *   <li>the response body is never read, only the status code,</li>
+ *   <li>the response body is never read, only the status code and a Retry-After header,</li>
  *   <li>the whole request is cancelled after {@code requestTimeout}, even if the server keeps trickling data.</li>
  * </ul>
  */
@@ -71,8 +73,12 @@ class WebhookHttpClient implements Closeable {
                 .build();
     }
 
-    /** Returns the response status code. Throws if no response came back (refused, blocked, timed out...). */
-    int post(String url, Map<String, String> headers, String body) throws IOException {
+    /** The status code, and Retry-After if the receiver sent one (null otherwise). */
+    record Response(int status, String retryAfter) {
+    }
+
+    /** Throws if no response came back (refused, blocked, timed out...). */
+    Response post(String url, Map<String, String> headers, String body) throws IOException {
         HttpPost post = new HttpPost(url);
         headers.forEach(post::setHeader);
         post.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
@@ -81,7 +87,8 @@ class WebhookHttpClient implements Closeable {
         CompletableFuture.delayedExecutor(requestTimeout.toMillis(), TimeUnit.MILLISECONDS).execute(post::cancel);
         // closing without reading the body drops the connection instead of reusing it, which is fine here
         try (ClassicHttpResponse response = client.executeOpen(null, post, null)) {
-            return response.getCode();
+            Header retryAfter = response.getFirstHeader(HttpHeaders.RETRY_AFTER);
+            return new Response(response.getCode(), retryAfter != null ? retryAfter.getValue() : null);
         } catch (IOException e) {
             if (post.isCancelled()) {
                 InterruptedIOException timedOut =

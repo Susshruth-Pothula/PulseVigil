@@ -84,7 +84,7 @@ class WebhookHttpClientTest {
         FakeDns dns = new FakeDns().answer("hooks.test", "127.0.0.1");
         client = client(dns, true);
 
-        int status = client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}");
+        int status = client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}").status();
 
         assertThat(status).isEqualTo(200);
         // the only lookup was the guarded one, and the request still names hooks.test
@@ -128,7 +128,7 @@ class WebhookHttpClientTest {
                 .answer("hooks.test", "169.254.169.254");
         client = client(dns, true);
 
-        assertThat(client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}")).isEqualTo(200);
+        assertThat(client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}").status()).isEqualTo(200);
         assertThatThrownBy(() -> client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}"))
                 .isInstanceOf(GuardedDnsResolver.BlockedAddressException.class);
         assertThat(dns.lookups).containsExactly("hooks.test", "hooks.test");
@@ -155,7 +155,8 @@ class WebhookHttpClientTest {
         int redirecting = httpServer(302, "http://127.0.0.1:" + target + "/elsewhere");
         client = client(new FakeDns(), true);
 
-        assertThat(client.post("http://127.0.0.1:" + redirecting + "/alert", Map.of(), "{}")).isEqualTo(302);
+        assertThat(client.post("http://127.0.0.1:" + redirecting + "/alert", Map.of(), "{}").status())
+                .isEqualTo(302);
         // only the first server was asked, the redirect target never saw a request
         assertThat(hostHeaders).containsExactly("127.0.0.1:" + redirecting);
     }
@@ -182,6 +183,25 @@ class WebhookHttpClientTest {
 
         assertThat(seen).containsExactly("POST", "yes", WebhookHttpClient.USER_AGENT,
                 "application/json; charset=UTF-8", "{\"a\":1}");
+    }
+
+    @Test
+    void retryAfterHeaderIsPassedBack() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().add("Retry-After", "120");
+            exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+        });
+        server.start();
+        servers.add(() -> server.stop(0));
+        client = client(new FakeDns(), true);
+
+        WebhookHttpClient.Response response =
+                client.post("http://127.0.0.1:" + server.getAddress().getPort() + "/", Map.of(), "{}");
+
+        assertThat(response).isEqualTo(new WebhookHttpClient.Response(429, "120"));
     }
 
     // headers trickle in one byte at a time, so no single read times out. The whole request still has to stop.

@@ -12,13 +12,20 @@ import org.springframework.transaction.annotation.Transactional;
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, Long> {
 
     /**
-     * Waiting deliveries, oldest first. SKIP LOCKED: rows another instance is claiming right now are left to it.
-     * Only rows created up to {@code now}, so tests that run "in the past" never pick up real rows.
+     * Waiting deliveries whose time has come, earliest first. SKIP LOCKED: rows another instance is claiming
+     * right now are left to it. Tests that run "in the past" never pick up real rows, those are due later.
+     *
+     * <p>A row waits while an older one for the same webhook and incident is being sent, so a newer alert
+     * can't overtake an older one that's still on its way (at most one request timeout).
      */
     @Query(value = """
-            SELECT id FROM webhook_deliveries
-            WHERE status = 'PENDING' AND created_at <= :now
-            ORDER BY id
+            SELECT d.id FROM webhook_deliveries d
+            WHERE d.status = 'PENDING' AND d.next_attempt_at <= :now
+              AND NOT EXISTS (
+                  SELECT 1 FROM webhook_deliveries older
+                  WHERE older.webhook_id = d.webhook_id AND older.incident_id = d.incident_id
+                    AND older.id < d.id AND older.status = 'SENDING')
+            ORDER BY d.next_attempt_at, d.id
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
@@ -34,16 +41,39 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
             """)
     int markSending(@Param("ids") Collection<Long> ids, @Param("now") Instant now);
 
-    /** Rows left in SENDING by an instance that stopped mid-send go back in the queue. */
+    /** Rows left in SENDING by an instance that stopped mid-send go back in the queue, if they have attempts left. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             UPDATE WebhookDelivery d
-            SET d.status = io.github.susshruthpothula.pulsevigil.webhook.WebhookDelivery.Status.PENDING
+            SET d.status = io.github.susshruthpothula.pulsevigil.webhook.WebhookDelivery.Status.PENDING,
+                d.nextAttemptAt = :now
             WHERE d.status = io.github.susshruthpothula.pulsevigil.webhook.WebhookDelivery.Status.SENDING
-              AND d.lastAttemptAt < :before AND d.createdAt <= :now
+              AND d.lastAttemptAt < :before AND d.createdAt <= :now AND d.attempts < :maxAttempts
             """)
-    int releaseStuck(@Param("before") Instant before, @Param("now") Instant now);
+    int releaseStuck(@Param("before") Instant before, @Param("now") Instant now,
+                     @Param("maxAttempts") int maxAttempts);
+
+    /** Same, but out of attempts: those are given up. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE WebhookDelivery d
+            SET d.status = io.github.susshruthpothula.pulsevigil.webhook.WebhookDelivery.Status.FAILED,
+                d.nextAttemptAt = null,
+                d.error = 'Stopped while sending and no attempts left'
+            WHERE d.status = io.github.susshruthpothula.pulsevigil.webhook.WebhookDelivery.Status.SENDING
+              AND d.lastAttemptAt < :before AND d.createdAt <= :now AND d.attempts >= :maxAttempts
+            """)
+    int failStuck(@Param("before") Instant before, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
+
+    /**
+     * Whether a newer alert for the same webhook and incident already got through. Only a SENT one counts:
+     * then the receiver has a newer state and the older alert would only confuse it. A newer one that's
+     * still waiting or failed doesn't, the older one is still worth sending.
+     */
+    boolean existsByWebhookIdAndIncidentIdAndIdGreaterThanAndStatus(Long webhookId, Long incidentId, Long id,
+                                                                   WebhookDelivery.Status status);
 
     /** Only one instance at a time looks for due reminders. Released when the transaction ends. */
     @Query(value = "SELECT pg_try_advisory_xact_lock(:key)", nativeQuery = true)

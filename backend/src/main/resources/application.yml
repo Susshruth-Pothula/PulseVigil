@@ -58,6 +58,13 @@ pulsevigil:
     # loopback and private networks (10.x, 192.168.x, ...) are refused unless this is true.
     # Cloud metadata and link-local addresses are refused either way.
     allow-private-addresses: ${WEBHOOK_ALLOW_PRIVATE:false}
+    # network errors, timeouts, 408, 429 and 5xx are tried again: about 30s, 2m, 8m, 32m, 1h apart
+    retry:
+      # in total, the first attempt included
+      max-attempts: 6
+      initial-delay: 30s
+      multiplier: 4
+      max-delay: 1h
   checks:
     tls:
       expiry-warning-days: 14

@@ -1,16 +1,21 @@
 package io.github.susshruthpothula.pulsevigil.webhook;
 
+import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import javax.net.ssl.SSLException;
 import org.apache.hc.client5.http.HttpHostConnectException;
 import org.slf4j.Logger;
@@ -22,8 +27,21 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Sends waiting deliveries: takes a batch (PENDING -> SENDING) in one short transaction, sends them in
- * parallel outside any transaction, then saves each result (SENT or FAILED). One attempt per delivery.
+ * Sends waiting deliveries: takes a batch (PENDING -> SENDING) in one short transaction, sends them outside
+ * any transaction, then saves each result:
+ * <ul>
+ *   <li>2xx: SENT,</li>
+ *   <li>a failure worth retrying (network error, timeout, 408, 429, 5xx) with attempts left: back to PENDING
+ *       with a later {@code next_attempt_at}, see {@link WebhookRetryPolicy},</li>
+ *   <li>anything else, or out of attempts: FAILED.</li>
+ * </ul>
+ * Right before sending, a delivery that no longer makes sense is given up: a newer alert for the same webhook
+ * and incident was already sent (an old "opened" must not arrive after "resolved"; every body has the whole
+ * incident state, so the receiver already knows), or it's a reminder and the incident was acknowledged or
+ * resolved meanwhile. A newer alert that's still waiting or failed doesn't make the older one pointless.
+ *
+ * <p>Order: deliveries for the same webhook and incident in one batch are sent one after another, oldest
+ * first; different ones in parallel. A row isn't taken while an older one for the same pair is being sent.
  *
  * <p>A request can arrive twice in rare cases (an instance dies after sending but before saving the result,
  * and the row goes back to PENDING after {@code stuck-after}). Receivers can drop duplicates by the
@@ -41,40 +59,52 @@ public class WebhookSender {
 
     private final WebhookDeliveryRepository deliveries;
     private final WebhookRepository webhooks;
+    private final IncidentRepository incidents;
     private final WebhookHttpClient client;
+    private final WebhookRetryPolicy retryPolicy;
     private final TransactionTemplate transaction;
     private final int batchSize;
     private final Duration stuckAfter;
 
     @Autowired
     public WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks,
-                         PlatformTransactionManager transactionManager,
+                         IncidentRepository incidents, PlatformTransactionManager transactionManager,
                          @Value("${pulsevigil.webhooks.batch-size}") int batchSize,
                          @Value("${pulsevigil.webhooks.stuck-after}") Duration stuckAfter,
                          @Value("${pulsevigil.webhooks.connect-timeout}") Duration connectTimeout,
                          @Value("${pulsevigil.webhooks.request-timeout}") Duration requestTimeout,
-                         @Value("${pulsevigil.webhooks.allow-private-addresses}") boolean allowPrivate) {
-        this(deliveries, webhooks, transactionManager, batchSize, stuckAfter,
-                new WebhookHttpClient(connectTimeout, requestTimeout, allowPrivate));
+                         @Value("${pulsevigil.webhooks.allow-private-addresses}") boolean allowPrivate,
+                         @Value("${pulsevigil.webhooks.retry.max-attempts}") int maxAttempts,
+                         @Value("${pulsevigil.webhooks.retry.initial-delay}") Duration initialDelay,
+                         @Value("${pulsevigil.webhooks.retry.multiplier}") double multiplier,
+                         @Value("${pulsevigil.webhooks.retry.max-delay}") Duration maxDelay) {
+        this(deliveries, webhooks, incidents, transactionManager, batchSize, stuckAfter,
+                new WebhookHttpClient(connectTimeout, requestTimeout, allowPrivate),
+                new WebhookRetryPolicy(maxAttempts, initialDelay, multiplier, maxDelay));
     }
 
-    WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks,
+    WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks, IncidentRepository incidents,
                   PlatformTransactionManager transactionManager, int batchSize, Duration stuckAfter,
-                  WebhookHttpClient client) {
+                  WebhookHttpClient client, WebhookRetryPolicy retryPolicy) {
         this.deliveries = deliveries;
         this.webhooks = webhooks;
+        this.incidents = incidents;
         this.transaction = new TransactionTemplate(transactionManager);
         this.batchSize = batchSize;
         this.stuckAfter = stuckAfter;
         this.client = client;
+        this.retryPolicy = retryPolicy;
     }
 
-    /** Sends one batch and waits for it. Returns how many deliveries were attempted. */
+    /** Sends one batch of due deliveries and waits for it. Returns how many were attempted. */
     public int sendPending(Instant now) {
         List<Long> ids = transaction.execute(status -> {
-            int released = deliveries.releaseStuck(now.minus(stuckAfter), now);
-            if (released > 0) {
-                log.warn("{} webhook deliveries were stuck in SENDING, queued them again", released);
+            Instant before = now.minus(stuckAfter);
+            int released = deliveries.releaseStuck(before, now, retryPolicy.maxAttempts());
+            int givenUp = deliveries.failStuck(before, now, retryPolicy.maxAttempts());
+            if (released + givenUp > 0) {
+                log.warn("{} webhook deliveries were stuck in SENDING: {} queued again, {} given up",
+                        released + givenUp, released, givenUp);
             }
             List<Long> claimed = deliveries.lockPending(now, batchSize);
             if (!claimed.isEmpty()) {
@@ -85,16 +115,28 @@ public class WebhookSender {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        // one virtual thread each, so a slow receiver doesn't hold up the rest. close() waits for all of them.
+        // Same webhook and incident: one after another, oldest first, so they arrive in order.
+        // Each group gets its own virtual thread, so a slow receiver doesn't hold up the rest.
+        // close() waits for all of them.
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (Long id : ids) {
-                executor.submit(() -> deliver(id));
+            for (List<Long> group : inOrderPerWebhookAndIncident(ids)) {
+                executor.submit(() -> group.forEach(id -> deliver(id, now)));
             }
         }
         return ids.size();
     }
 
-    void deliver(long id) {
+    private List<List<Long>> inOrderPerWebhookAndIncident(List<Long> ids) {
+        Map<List<Long>, List<Long>> groups = new LinkedHashMap<>();
+        deliveries.findAllById(ids).stream()
+                .sorted(Comparator.comparing(WebhookDelivery::getId))
+                .forEach(delivery -> groups.computeIfAbsent(
+                                List.of(delivery.getWebhookId(), delivery.getIncidentId()), key -> new ArrayList<>())
+                        .add(delivery.getId()));
+        return List.copyOf(groups.values());
+    }
+
+    void deliver(long id, Instant now) {
         Optional<WebhookDelivery> found = deliveries.findById(id);
         // gone means its webhook or incident was deleted meanwhile
         if (found.isEmpty()) {
@@ -105,20 +147,70 @@ public class WebhookSender {
         if (webhook.isEmpty()) {
             return;
         }
-        if (!webhook.get().isEnabled()) {
-            finish(id, null, "Webhook is disabled");
+        String skipReason = reasonToSkip(webhook.get(), delivery);
+        if (skipReason != null) {
+            save(id, attempt -> attempt.markFailed(null, skipReason));
+            log.info("Did not send {} for incident {} to webhook {} ({}): {}", delivery.getEvent(),
+                    delivery.getIncidentId(), webhook.get().getId(), webhook.get().getName(), skipReason);
             return;
         }
+
         Result result = send(webhook.get(), delivery);
-        finish(id, result.status(), result.error());
+        int attempts = delivery.getAttempts();
         if (result.error() == null) {
+            save(id, attempt -> attempt.markSent(result.status()));
             log.info("Sent {} for incident {} to webhook {} ({})", delivery.getEvent(), delivery.getIncidentId(),
                     webhook.get().getId(), webhook.get().getName());
-        } else {
-            // never the URL, it can have a token in it
-            log.warn("Webhook {} ({}) failed for {} of incident {}: {}", webhook.get().getId(),
-                    webhook.get().getName(), delivery.getEvent(), delivery.getIncidentId(), result.error());
+            return;
         }
+        Optional<Instant> retryAt = result.retryable()
+                ? retryPolicy.nextAttempt(attempts, now, result.retryAfter())
+                : Optional.empty();
+        // never the URL in logs or errors, it can have a token in it
+        if (retryAt.isPresent()) {
+            save(id, attempt -> attempt.retryAt(retryAt.get(), result.status(), result.error()));
+            log.warn("Webhook {} ({}) failed for {} of incident {}: {}, retrying in {} (attempt {} of {})",
+                    webhook.get().getId(), webhook.get().getName(), delivery.getEvent(), delivery.getIncidentId(),
+                    result.error(), readable(Duration.between(now, retryAt.get())), attempts,
+                    retryPolicy.maxAttempts());
+        } else {
+            String error = result.retryable()
+                    ? result.error() + " (gave up after " + attempts + " attempts)"
+                    : result.error();
+            save(id, attempt -> attempt.markFailed(result.status(), error));
+            log.warn("Webhook {} ({}) failed for {} of incident {}: {}", webhook.get().getId(),
+                    webhook.get().getName(), delivery.getEvent(), delivery.getIncidentId(), error);
+        }
+    }
+
+    // "30s", "8m", "1h" for the logs
+    static String readable(Duration delay) {
+        long seconds = Math.round(delay.toMillis() / 1000.0);
+        if (seconds < 90) {
+            return seconds + "s";
+        }
+        long minutes = Math.round(seconds / 60.0);
+        return minutes < 90 ? minutes + "m" : Math.round(minutes / 60.0) + "h";
+    }
+
+    // checked right before every attempt, the first one included
+    private String reasonToSkip(Webhook webhook, WebhookDelivery delivery) {
+        if (!webhook.isEnabled()) {
+            return "Webhook is disabled";
+        }
+        if (deliveries.existsByWebhookIdAndIncidentIdAndIdGreaterThanAndStatus(delivery.getWebhookId(),
+                delivery.getIncidentId(), delivery.getId(), WebhookDelivery.Status.SENT)) {
+            return "Superseded by a newer alert for this incident that was already sent";
+        }
+        if (WebhookEvent.REMINDER.value().equals(delivery.getEvent())) {
+            boolean stillNeeded = incidents.findById(delivery.getIncidentId())
+                    .map(incident -> incident.isOpen() && !incident.isAcknowledged())
+                    .orElse(false);
+            if (!stillNeeded) {
+                return "Reminder no longer needed, the incident was acknowledged or resolved";
+            }
+        }
+        return null;
     }
 
     private Result send(Webhook webhook, WebhookDelivery delivery) {
@@ -129,13 +221,24 @@ public class WebhookSender {
                 TIMESTAMP_HEADER, String.valueOf(timestamp),
                 SIGNATURE_HEADER, WebhookSigner.sign(webhook.getSecret(), timestamp, delivery.getPayload()));
         try {
-            int status = client.post(webhook.getUrl(), headers, delivery.getPayload());
-            return status >= 200 && status < 300 ? new Result(status, null) : new Result(status, "HTTP " + status);
+            WebhookHttpClient.Response response = client.post(webhook.getUrl(), headers, delivery.getPayload());
+            int status = response.status();
+            if (status >= 200 && status < 300) {
+                return new Result(status, null, false, null);
+            }
+            // only these two promise anything with Retry-After; dates in it are real time
+            Duration retryAfter = status == 429 || status == 503
+                    ? WebhookRetryPolicy.parseRetryAfter(response.retryAfter(), Instant.now())
+                    : null;
+            return new Result(status, "HTTP " + status, WebhookRetryPolicy.isRetryableStatus(status), retryAfter);
+        } catch (GuardedDnsResolver.BlockedAddressException e) {
+            // the address won't become allowed by waiting
+            return new Result(null, e.getMessage(), false, null);
         } catch (IOException e) {
-            return new Result(null, describe(e));
+            return new Result(null, describe(e), true, null);
         } catch (RuntimeException e) {
             // e.g. a URL the client can't parse, should not get past validation
-            return new Result(null, "Could not send: " + e.getClass().getSimpleName());
+            return new Result(null, "Could not send: " + e.getClass().getSimpleName(), false, null);
         }
     }
 
@@ -160,14 +263,8 @@ public class WebhookSender {
         return e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
     }
 
-    private void finish(long id, Integer responseStatus, String error) {
-        transaction.executeWithoutResult(status -> deliveries.findById(id).ifPresent(delivery -> {
-            if (error == null) {
-                delivery.markSent(responseStatus);
-            } else {
-                delivery.markFailed(responseStatus, error);
-            }
-        }));
+    private void save(long id, Consumer<WebhookDelivery> change) {
+        transaction.executeWithoutResult(status -> deliveries.findById(id).ifPresent(change));
     }
 
     @PreDestroy
@@ -175,6 +272,6 @@ public class WebhookSender {
         client.close();
     }
 
-    private record Result(Integer status, String error) {
+    private record Result(Integer status, String error, boolean retryable, Duration retryAfter) {
     }
 }
