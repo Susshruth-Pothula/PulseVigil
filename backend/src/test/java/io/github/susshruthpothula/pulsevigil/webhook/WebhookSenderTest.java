@@ -6,6 +6,8 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
 import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindow;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
@@ -46,6 +48,9 @@ class WebhookSenderTest {
 
     @Autowired
     private WebhookDeliveryRepository deliveries;
+
+    @Autowired
+    private MaintenanceWindowRepository maintenance;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -446,6 +451,39 @@ class WebhookSenderTest {
         assertThat(received).isEmpty();
     }
 
+    // queued before the window started, sent after: checked again right before sending
+    @Test
+    void reminderIsNotSentOnceMaintenanceHasStarted() {
+        WebhookDelivery reminder = queue(NOW.minusSeconds(30), WebhookEvent.REMINDER, "{}");
+        Long window = maintenance.saveAndFlush(new MaintenanceWindow("Upgrade", NOW.minusSeconds(10),
+                NOW.plusSeconds(600), List.of(monitor.getId()), "admin")).getId();
+        try {
+            sender.sendPending(NOW);
+        } finally {
+            maintenance.deleteById(window);
+        }
+
+        assertThat(reload(reminder).getStatus()).isEqualTo(WebhookDelivery.Status.FAILED);
+        assertThat(reload(reminder).getError()).isEqualTo("Reminder not sent, the monitor is under maintenance");
+        assertThat(received).isEmpty();
+    }
+
+    // only reminders are held back: a resolved alert is good news, and an opened one was a real outage before
+    @Test
+    void otherAlertsAreStillSentDuringMaintenance() {
+        WebhookDelivery resolved = queue(NOW.minusSeconds(30), WebhookEvent.RESOLVED, body("resolved"));
+        Long window = maintenance.saveAndFlush(new MaintenanceWindow("Upgrade", NOW.minusSeconds(10),
+                NOW.plusSeconds(600), List.of(monitor.getId()), "admin")).getId();
+        try {
+            sender.sendPending(NOW);
+        } finally {
+            maintenance.deleteById(window);
+        }
+
+        assertThat(reload(resolved).getStatus()).isEqualTo(WebhookDelivery.Status.SENT);
+        assertThat(received).hasSize(1);
+    }
+
     @Test
     void deliveryStuckInSendingIsSentAgain() {
         WebhookDelivery delivery = queue(NOW.minus(Duration.ofMinutes(10)), WebhookEvent.OPENED, "{}");
@@ -495,8 +533,8 @@ class WebhookSenderTest {
         assertThat(dueEarlier.getId()).isGreaterThan(dueLater.getId());
         sender.close();
         // one at a time, so the order of the requests shows the order they were taken in
-        sender = new WebhookSender(deliveries, webhooks, incidents, transactionManager, 1, Duration.ofMinutes(5),
-                client(true), policy());
+        sender = new WebhookSender(deliveries, webhooks, incidents, maintenance, transactionManager, 1,
+                Duration.ofMinutes(5), client(true), policy());
 
         sender.sendPending(NOW);
         sender.sendPending(NOW);
@@ -505,8 +543,8 @@ class WebhookSenderTest {
     }
 
     private WebhookSender sender(boolean allowPrivate) {
-        return new WebhookSender(deliveries, webhooks, incidents, transactionManager, 20, Duration.ofMinutes(5),
-                client(allowPrivate), policy());
+        return new WebhookSender(deliveries, webhooks, incidents, maintenance, transactionManager, 20,
+                Duration.ofMinutes(5), client(allowPrivate), policy());
     }
 
     private static WebhookHttpClient client(boolean allowPrivate) {

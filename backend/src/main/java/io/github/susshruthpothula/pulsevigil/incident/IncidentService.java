@@ -6,6 +6,7 @@ import io.github.susshruthpothula.pulsevigil.check.CheckResultRepository;
 import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
 import io.github.susshruthpothula.pulsevigil.common.ConflictException;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
@@ -35,13 +36,18 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Flap cooldown: if the monitor goes down again within {@code flap-cooldown} after its last incident
  * was resolved, that incident is reopened instead of opening a new one. One unstable outage stays one incident.
+ *
+ * <p>Maintenance: while a monitor is in an active maintenance window, nothing opens or reopens for it. An incident
+ * that's already open still resolves, good news isn't held back. If it's still down when the window ends, an
+ * incident opens on the next round.
  */
 @Service
 public class IncidentService {
 
     private static final Logger log = LoggerFactory.getLogger(IncidentService.class);
 
-    public enum Change { OPENED, REOPENED, RESOLVED, NONE }
+    // SUPPRESSED: it would have opened or reopened, but the monitor is under maintenance
+    public enum Change { OPENED, REOPENED, RESOLVED, SUPPRESSED, NONE }
 
     public enum StatusFilter { OPEN, RESOLVED, ALL }
 
@@ -55,11 +61,12 @@ public class IncidentService {
     private final MonitorRepository monitors;
     private final Duration flapCooldown;
     private final WebhookAlerts alerts;
+    private final MaintenanceWindowRepository maintenance;
 
     public IncidentService(CheckResultRepository results, IncidentRepository incidents, OutageQuorum quorum,
                            CheckRegions regions, MonitorRepository monitors,
                            @Value("${pulsevigil.incidents.flap-cooldown}") Duration flapCooldown,
-                           WebhookAlerts alerts) {
+                           WebhookAlerts alerts, MaintenanceWindowRepository maintenance) {
         if (flapCooldown.isNegative()) {
             throw new IllegalStateException("pulsevigil.incidents.flap-cooldown can't be negative, was " + flapCooldown);
         }
@@ -70,6 +77,7 @@ public class IncidentService {
         this.monitors = monitors;
         this.flapCooldown = flapCooldown;
         this.alerts = alerts;
+        this.maintenance = maintenance;
     }
 
     @Transactional
@@ -84,6 +92,13 @@ public class IncidentService {
 
         // saveAndFlush everywhere below, so a clash (unique index or version) fails here, not later on commit
         if (decision.verdict() == QuorumDecision.Verdict.DOWN && open.isEmpty()) {
+            // before the cooldown check, so a reopen is held back too
+            if (maintenance.isUnderMaintenance(monitor.getId(), now)) {
+                // debug: it would say this every round for the whole window
+                log.debug("Monitor {} is down in {} of {} regions, but under maintenance", monitor.getId(),
+                        decision.downRegions(), regions.all().size());
+                return Change.SUPPRESSED;
+            }
             Optional<Incident> flapping = incidents.findFirstByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId())
                     .filter(latest -> withinCooldown(latest, now));
             if (flapping.isPresent()) {

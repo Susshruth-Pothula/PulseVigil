@@ -1,7 +1,11 @@
 package io.github.susshruthpothula.pulsevigil.monitor;
 
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,17 +14,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class MonitorService {
 
     private final MonitorRepository repository;
+    private final MaintenanceWindowRepository maintenance;
 
-    public MonitorService(MonitorRepository repository) {
+    public MonitorService(MonitorRepository repository, MaintenanceWindowRepository maintenance) {
         this.repository = repository;
+        this.maintenance = maintenance;
     }
 
     public List<MonitorResponse> list() {
-        return repository.findAllByOrderByIdAsc().stream().map(MonitorResponse::from).toList();
+        // one query for all monitors, not one per monitor
+        Set<Long> inMaintenance = new HashSet<>(maintenance.findMonitorIdsUnderMaintenance(Instant.now()));
+        return repository.findAllByOrderByIdAsc().stream()
+                .map(monitor -> MonitorResponse.from(monitor, inMaintenance.contains(monitor.getId())))
+                .toList();
     }
 
     public MonitorResponse get(long id) {
-        return MonitorResponse.from(find(id));
+        return withMaintenance(find(id));
     }
 
     @Transactional
@@ -33,7 +43,8 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
-        return MonitorResponse.from(repository.save(monitor));
+        // a new monitor can't be in a maintenance window yet
+        return MonitorResponse.from(repository.save(monitor), false);
     }
 
     @Transactional
@@ -47,12 +58,16 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
-        return MonitorResponse.from(repository.saveAndFlush(monitor));
+        return withMaintenance(repository.saveAndFlush(monitor));
     }
 
     @Transactional
     public void delete(long id) {
         repository.delete(find(id));
+    }
+
+    private MonitorResponse withMaintenance(Monitor monitor) {
+        return MonitorResponse.from(monitor, maintenance.isUnderMaintenance(monitor.getId(), Instant.now()));
     }
 
     private Monitor find(long id) {

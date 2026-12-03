@@ -58,7 +58,7 @@ class MonitorControllerSecurityTest {
     private ApiKeyService apiKeys;
 
     private final MonitorResponse example = new MonitorResponse(1L, "Example", MonitorType.HTTP,
-            "https://example.com", 60, 5000, null, true, Instant.now(), Instant.now());
+            "https://example.com", 60, 5000, null, true, Instant.now(), Instant.now(), false);
 
     @Test
     void noTokenIs401ForReadsAndWrites() throws Exception {

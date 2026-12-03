@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindow;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
@@ -47,9 +49,14 @@ class WebhookReminderTest {
     @Autowired
     private WebhookDeliveryRepository deliveries;
 
+    @Autowired
+    private MaintenanceWindowRepository maintenance;
+
     private Monitor monitor;
     private Webhook webhook;
     private final List<Webhook> extraWebhooks = new ArrayList<>();
+    private final List<Long> windows = new ArrayList<>();
+    private Monitor otherMonitor;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +68,10 @@ class WebhookReminderTest {
 
     @AfterEach
     void tearDown() {
+        maintenance.deleteAllById(windows);
+        if (otherMonitor != null) {
+            monitors.deleteById(otherMonitor.getId());
+        }
         monitors.deleteById(monitor.getId());
         webhooks.delete(webhook);
         webhooks.deleteAll(extraWebhooks);
@@ -227,6 +238,38 @@ class WebhookReminderTest {
             assertThat(total).isEqualTo(1);
         }
         assertThat(reminders()).hasSize(1);
+    }
+
+    @Test
+    void noRemindersWhileTheMonitorIsUnderMaintenance() {
+        openIncident(minutesAgo(45));
+        Instant windowEnd = NOW.plus(Duration.ofMinutes(10));
+        window(monitor, NOW, windowEnd);
+
+        alerts.queueDueReminders(NOW);
+        alerts.queueDueReminders(windowEnd.minusSeconds(1));
+        assertThat(reminders()).isEmpty();
+
+        // due again from the moment the window ends
+        alerts.queueDueReminders(windowEnd);
+        assertThat(reminders()).hasSize(1);
+    }
+
+    @Test
+    void maintenanceOfAnotherMonitorDoesntStopReminders() {
+        openIncident(minutesAgo(45));
+        otherMonitor = monitors.save(new Monitor("Reminder test other", MonitorType.HTTP, "https://example.org", 60,
+                5000, null, true));
+        window(otherMonitor, NOW.minusSeconds(60), NOW.plusSeconds(600));
+
+        alerts.queueDueReminders(NOW);
+
+        assertThat(reminders()).hasSize(1);
+    }
+
+    private void window(Monitor in, Instant startsAt, Instant endsAt) {
+        windows.add(maintenance.saveAndFlush(new MaintenanceWindow("Upgrade", startsAt, endsAt, List.of(in.getId()),
+                "admin")).getId());
     }
 
     private Incident openIncident(Instant startedAt) {

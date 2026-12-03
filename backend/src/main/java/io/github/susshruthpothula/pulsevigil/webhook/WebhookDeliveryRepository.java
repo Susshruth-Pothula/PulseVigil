@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.webhook;
 
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -86,7 +87,8 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
      *   <li>when the incident was opened or last reopened, and</li>
      *   <li>the newest delivery of any event to this webhook for this incident, whether it worked or not.</li>
      * </ul>
-     * A pair that still has a delivery waiting or being sent never gets another one.
+     * A pair that still has a delivery waiting or being sent never gets another one, and a monitor under
+     * maintenance gets none at all.
      */
     @Query(value = """
             SELECT w.id AS "webhookId", i.id AS "incidentId"
@@ -101,6 +103,8 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
                   WHERE d.webhook_id = w.id AND d.incident_id = i.id
                     AND (d.status IN ('PENDING', 'SENDING')
                          OR d.created_at > CAST(:now AS timestamptz) - make_interval(mins => w.reminder_minutes)))
+              AND i.monitor_id NOT""" + MaintenanceWindowRepository.UNDER_MAINTENANCE_SQL + """
+
             ORDER BY i.id, w.id
             """, nativeQuery = true)
     List<DueReminder> findDueReminders(@Param("now") Instant now);

@@ -167,6 +167,12 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
 | GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
 | POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
+| GET | `/api/maintenance-windows` | Maintenance windows, newest first. `?status=upcoming`, `active`, `ended` or `all` (default), `?limit=` 1-500, default 50 |
+| GET | `/api/maintenance-windows/{id}` | Get one maintenance window |
+| POST | `/api/maintenance-windows` | Plan maintenance with `{"title": "DB upgrade", "startsAt": "2026-12-04T22:00:00Z", "endsAt": "2026-12-04T23:30:00Z", "monitorIds": [1, 2]}` (201). Checks keep running, but no incidents open or reopen for those monitors and no reminders are sent. Starts at most 5 minutes in the past, lasts at most 7 days |
+| PUT | `/api/maintenance-windows/{id}` | Change a window that hasn't started yet (409 once it has) |
+| DELETE | `/api/maintenance-windows/{id}` | Delete a window that hasn't started yet (204, 409 once it has) |
+| POST | `/api/maintenance-windows/{id}/end` | End an active window now. Ending one that already ended returns it unchanged, 409 if it hasn't started |
 | GET | `/api/webhooks` | List webhooks (admins only, since webhook URLs often contain a token) |
 | GET | `/api/webhooks/{id}` | Get one webhook (admins only) |
 | POST | `/api/webhooks` | Add a webhook with `{"name": "Team chat", "url": "https://...", "reminderMinutes": 30}` (201). `reminderMinutes` is optional (5-1440). The response has the signing secret, it's only shown this once |

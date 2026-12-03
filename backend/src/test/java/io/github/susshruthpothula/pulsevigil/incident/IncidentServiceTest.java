@@ -4,7 +4,10 @@ import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.DOWN;
 import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import io.github.susshruthpothula.pulsevigil.check.CheckResult;
 import io.github.susshruthpothula.pulsevigil.check.CheckResultRepository;
@@ -14,13 +17,17 @@ import io.github.susshruthpothula.pulsevigil.common.ConflictException;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.Change;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.StatusFilter;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindow;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
 import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
 import io.github.susshruthpothula.pulsevigil.webhook.WebhookAlerts;
+import io.github.susshruthpothula.pulsevigil.webhook.WebhookEvent;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,8 +53,13 @@ class IncidentServiceTest {
     @Autowired
     private MonitorRepository monitors;
 
+    @Autowired
+    private MaintenanceWindowRepository maintenance;
+
     // 60 s interval and 5 s timeout, so results from the last 125 s count
     private Monitor monitor;
+    private final List<Long> windows = new ArrayList<>();
+    private final List<Long> otherMonitors = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -56,6 +68,8 @@ class IncidentServiceTest {
 
     @AfterEach
     void tearDown() {
+        maintenance.deleteAllById(windows);
+        otherMonitors.forEach(monitors::deleteById);
         // results and incidents go with the monitor through ON DELETE CASCADE
         monitors.deleteById(monitor.getId());
     }
@@ -244,7 +258,7 @@ class IncidentServiceTest {
     void zeroCooldownNeverReopens(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                   @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts());
+                noAlerts(), maintenance);
         Instant resolvedAt = outageThenRecovery();
         Instant downAgain = resolvedAt.plusSeconds(60);
         bothDown(downAgain, "Connection refused");
@@ -258,7 +272,7 @@ class IncidentServiceTest {
                                                                     @Autowired OutageQuorum quorum,
                                                                     @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts());
+                noAlerts(), maintenance);
         resolvedAheadOfOurClock();
         bothDown(NOW, "Connection refused");
 
@@ -293,7 +307,7 @@ class IncidentServiceTest {
     void negativeCooldownStopsStartup(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                       @Autowired CheckRegions regions) {
         assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1),
-                noAlerts()))
+                noAlerts(), maintenance))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -384,6 +398,96 @@ class IncidentServiceTest {
         assertThat(service.forMonitor(monitor.getId(), 10)).extracting(IncidentResponse::startedAt)
                 .containsExactly(NOW.plusSeconds(600), NOW);
         assertThatThrownBy(() -> service.forMonitor(Long.MAX_VALUE, 10)).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void downDuringMaintenanceOpensNothing() {
+        maintenanceAround(NOW);
+        bothDown(NOW, "Connection refused");
+
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.SUPPRESSED);
+        assertThat(allIncidents()).isEmpty();
+    }
+
+    @Test
+    void maintenanceCountsAtItsStartButNotAtItsEnd() {
+        Instant end = NOW.plusSeconds(600);
+        window(NOW, end);
+        bothDown(NOW, "Connection refused");
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.SUPPRESSED);
+
+        // still down when the window ends: the incident opens then
+        bothDown(end, "Connection refused");
+        assertThat(service.evaluate(monitor, end)).isEqualTo(Change.OPENED);
+        assertThat(openIncident().getStartedAt()).isEqualTo(end);
+    }
+
+    @Test
+    void aMonitorThatIsntInTheWindowStillOpens() {
+        Monitor other = monitors.save(new Monitor("Other", MonitorType.HTTP, "https://example.org", 60, 5000, null,
+                true));
+        otherMonitors.add(other.getId());
+        windows.add(maintenance.saveAndFlush(new MaintenanceWindow("Other upgrade", NOW.minusSeconds(600),
+                NOW.plusSeconds(600), List.of(other.getId()), "admin")).getId());
+        bothDown(NOW, "Connection refused");
+
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
+    }
+
+    @Test
+    void downAgainWithinTheCooldownDuringMaintenanceDoesntReopen() {
+        Instant resolvedAt = outageThenRecovery();
+        Instant downAgain = resolvedAt.plusSeconds(120);
+        Instant windowEnd = downAgain.plusSeconds(60);
+        window(downAgain.minusSeconds(60), windowEnd);
+        bothDown(downAgain, "Connection refused");
+
+        assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.SUPPRESSED);
+        assertThat(allIncidents()).singleElement().satisfies(incident -> {
+            assertThat(incident.isOpen()).isFalse();
+            assertThat(incident.getReopenCount()).isZero();
+        });
+
+        // still down after the window and still within the cooldown, so the same incident comes back
+        bothDown(windowEnd, "Connection refused");
+        assertThat(service.evaluate(monitor, windowEnd)).isEqualTo(Change.REOPENED);
+        assertThat(allIncidents()).singleElement().extracting(Incident::getReopenCount).isEqualTo(1);
+    }
+
+    @Test
+    void anIncidentOpenBeforeTheWindowStaysOpenWhileStillDown() {
+        incidents.save(new Incident(monitor.getId(), NOW.minusSeconds(600), 2, 2, "Connection refused"));
+        maintenanceAround(NOW);
+        bothDown(NOW, "Connection refused");
+
+        assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.NONE);
+        assertThat(openIncident().getStartedAt()).isEqualTo(NOW.minusSeconds(600));
+    }
+
+    @Test
+    void anOpenIncidentStillResolvesDuringMaintenanceAndAlertsAboutIt(@Autowired IncidentRepository repo,
+                                                                       @Autowired OutageQuorum quorum,
+                                                                       @Autowired CheckRegions regions) {
+        WebhookAlerts alerts = noAlerts();
+        IncidentService withAlerts = new IncidentService(results, repo, quorum, regions, monitors,
+                Duration.ofMinutes(5), alerts, maintenance);
+        incidents.save(new Incident(monitor.getId(), NOW.minusSeconds(600), 2, 2, "Connection refused"));
+        maintenanceAround(NOW);
+        bothUp(NOW);
+
+        assertThat(withAlerts.evaluate(monitor, NOW)).isEqualTo(Change.RESOLVED);
+
+        assertThat(allIncidents()).singleElement().extracting(Incident::isOpen).isEqualTo(false);
+        verify(alerts).incidentChanged(eq(WebhookEvent.RESOLVED), any(Incident.class), any(Monitor.class), eq(NOW));
+    }
+
+    private void window(Instant startsAt, Instant endsAt) {
+        windows.add(maintenance.saveAndFlush(new MaintenanceWindow("Upgrade", startsAt, endsAt,
+                List.of(monitor.getId()), "admin")).getId());
+    }
+
+    private void maintenanceAround(Instant at) {
+        window(at.minusSeconds(600), at.plusSeconds(600));
     }
 
     // DOWN at NOW, UP five minutes later. Returns when it was resolved.

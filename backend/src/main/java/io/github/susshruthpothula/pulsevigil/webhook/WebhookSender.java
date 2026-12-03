@@ -1,6 +1,8 @@
 package io.github.susshruthpothula.pulsevigil.webhook;
 
+import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
+import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -60,6 +62,7 @@ public class WebhookSender {
     private final WebhookDeliveryRepository deliveries;
     private final WebhookRepository webhooks;
     private final IncidentRepository incidents;
+    private final MaintenanceWindowRepository maintenance;
     private final WebhookHttpClient client;
     private final WebhookRetryPolicy retryPolicy;
     private final TransactionTemplate transaction;
@@ -68,7 +71,8 @@ public class WebhookSender {
 
     @Autowired
     public WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks,
-                         IncidentRepository incidents, PlatformTransactionManager transactionManager,
+                         IncidentRepository incidents, MaintenanceWindowRepository maintenance,
+                         PlatformTransactionManager transactionManager,
                          @Value("${pulsevigil.webhooks.batch-size}") int batchSize,
                          @Value("${pulsevigil.webhooks.stuck-after}") Duration stuckAfter,
                          @Value("${pulsevigil.webhooks.connect-timeout}") Duration connectTimeout,
@@ -78,17 +82,18 @@ public class WebhookSender {
                          @Value("${pulsevigil.webhooks.retry.initial-delay}") Duration initialDelay,
                          @Value("${pulsevigil.webhooks.retry.multiplier}") double multiplier,
                          @Value("${pulsevigil.webhooks.retry.max-delay}") Duration maxDelay) {
-        this(deliveries, webhooks, incidents, transactionManager, batchSize, stuckAfter,
+        this(deliveries, webhooks, incidents, maintenance, transactionManager, batchSize, stuckAfter,
                 new WebhookHttpClient(connectTimeout, requestTimeout, allowPrivate),
                 new WebhookRetryPolicy(maxAttempts, initialDelay, multiplier, maxDelay));
     }
 
     WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks, IncidentRepository incidents,
-                  PlatformTransactionManager transactionManager, int batchSize, Duration stuckAfter,
-                  WebhookHttpClient client, WebhookRetryPolicy retryPolicy) {
+                  MaintenanceWindowRepository maintenance, PlatformTransactionManager transactionManager,
+                  int batchSize, Duration stuckAfter, WebhookHttpClient client, WebhookRetryPolicy retryPolicy) {
         this.deliveries = deliveries;
         this.webhooks = webhooks;
         this.incidents = incidents;
+        this.maintenance = maintenance;
         this.transaction = new TransactionTemplate(transactionManager);
         this.batchSize = batchSize;
         this.stuckAfter = stuckAfter;
@@ -147,7 +152,7 @@ public class WebhookSender {
         if (webhook.isEmpty()) {
             return;
         }
-        String skipReason = reasonToSkip(webhook.get(), delivery);
+        String skipReason = reasonToSkip(webhook.get(), delivery, now);
         if (skipReason != null) {
             save(id, attempt -> attempt.markFailed(null, skipReason));
             log.info("Did not send {} for incident {} to webhook {} ({}): {}", delivery.getEvent(),
@@ -194,7 +199,7 @@ public class WebhookSender {
     }
 
     // checked right before every attempt, the first one included
-    private String reasonToSkip(Webhook webhook, WebhookDelivery delivery) {
+    private String reasonToSkip(Webhook webhook, WebhookDelivery delivery, Instant now) {
         if (!webhook.isEnabled()) {
             return "Webhook is disabled";
         }
@@ -203,11 +208,13 @@ public class WebhookSender {
             return "Superseded by a newer alert for this incident that was already sent";
         }
         if (WebhookEvent.REMINDER.value().equals(delivery.getEvent())) {
-            boolean stillNeeded = incidents.findById(delivery.getIncidentId())
-                    .map(incident -> incident.isOpen() && !incident.isAcknowledged())
-                    .orElse(false);
-            if (!stillNeeded) {
+            Optional<Incident> incident = incidents.findById(delivery.getIncidentId());
+            if (incident.isEmpty() || !incident.get().isOpen() || incident.get().isAcknowledged()) {
                 return "Reminder no longer needed, the incident was acknowledged or resolved";
+            }
+            // queued just before a window started: checked again here, it may have started since
+            if (maintenance.isUnderMaintenance(incident.get().getMonitorId(), now)) {
+                return "Reminder not sent, the monitor is under maintenance";
             }
         }
         return null;

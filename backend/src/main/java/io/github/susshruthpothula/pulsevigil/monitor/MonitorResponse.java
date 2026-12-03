@@ -12,9 +12,11 @@ public record MonitorResponse(
         Integer expectedStatus,
         boolean enabled,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        // in an active maintenance window right now: checks run, but no incidents open
+        boolean inMaintenance
 ) {
-    static MonitorResponse from(Monitor monitor) {
+    static MonitorResponse from(Monitor monitor, boolean inMaintenance) {
         return new MonitorResponse(
                 monitor.getId(),
                 monitor.getName(),
@@ -25,6 +27,7 @@ public record MonitorResponse(
                 monitor.getExpectedStatus(),
                 monitor.isEnabled(),
                 monitor.getCreatedAt(),
-                monitor.getUpdatedAt());
+                monitor.getUpdatedAt(),
+                inMaintenance);
     }
 }
