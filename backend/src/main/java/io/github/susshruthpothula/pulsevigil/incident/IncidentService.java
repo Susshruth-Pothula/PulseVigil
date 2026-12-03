@@ -11,6 +11,8 @@ import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
 import io.github.susshruthpothula.pulsevigil.quorum.QuorumDecision;
 import io.github.susshruthpothula.pulsevigil.quorum.RegionResult;
+import io.github.susshruthpothula.pulsevigil.webhook.WebhookAlerts;
+import io.github.susshruthpothula.pulsevigil.webhook.WebhookEvent;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -52,10 +54,12 @@ public class IncidentService {
     private final CheckRegions regions;
     private final MonitorRepository monitors;
     private final Duration flapCooldown;
+    private final WebhookAlerts alerts;
 
     public IncidentService(CheckResultRepository results, IncidentRepository incidents, OutageQuorum quorum,
                            CheckRegions regions, MonitorRepository monitors,
-                           @Value("${pulsevigil.incidents.flap-cooldown}") Duration flapCooldown) {
+                           @Value("${pulsevigil.incidents.flap-cooldown}") Duration flapCooldown,
+                           WebhookAlerts alerts) {
         if (flapCooldown.isNegative()) {
             throw new IllegalStateException("pulsevigil.incidents.flap-cooldown can't be negative, was " + flapCooldown);
         }
@@ -65,6 +69,7 @@ public class IncidentService {
         this.regions = regions;
         this.monitors = monitors;
         this.flapCooldown = flapCooldown;
+        this.alerts = alerts;
     }
 
     @Transactional
@@ -90,18 +95,22 @@ public class IncidentService {
                 log.info("Monitor {} is down again in {} of {} regions, reopened incident {} ({} times now)",
                         monitor.getId(), decision.downRegions(), regions.all().size(), incident.getId(),
                         incident.getReopenCount());
+                // same transaction as the change, so the alert is saved together with it or not at all
+                alerts.incidentChanged(WebhookEvent.REOPENED, incident, monitor, now);
                 return Change.REOPENED;
             }
             Incident incident = incidents.saveAndFlush(new Incident(monitor.getId(), now, decision.downRegions(),
                     decision.requiredRegions(), latestError(recent)));
             log.info("Monitor {} is down in {} of {} regions, opened incident {}", monitor.getId(),
                     decision.downRegions(), regions.all().size(), incident.getId());
+            alerts.incidentChanged(WebhookEvent.OPENED, incident, monitor, now);
             return Change.OPENED;
         }
         if (decision.verdict() == QuorumDecision.Verdict.UP && open.isPresent()) {
             open.get().resolve(now);
             incidents.saveAndFlush(open.get());
             log.info("Monitor {} is back up, resolved incident {}", monitor.getId(), open.get().getId());
+            alerts.incidentChanged(WebhookEvent.RESOLVED, open.get(), monitor, now);
             return Change.RESOLVED;
         }
         return Change.NONE;

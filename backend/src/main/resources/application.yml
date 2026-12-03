@@ -11,6 +11,12 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  task:
+    scheduling:
+      pool:
+        # the scheduler, incident detector and webhook jobs each get a thread, so a slow webhook
+        # doesn't hold up checks or incidents
+        size: 4
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -40,6 +46,18 @@ pulsevigil:
     evaluate-interval-ms: 10000
     # going down again this soon after recovering reopens the same incident (0 turns it off)
     flap-cooldown: 5m
+  webhooks:
+    # sending and reminders run together with incidents (main backend only)
+    send-interval-ms: 2000
+    batch-size: 20
+    reminder-interval-ms: 60000
+    connect-timeout: 5s
+    request-timeout: 10s
+    # a delivery still marked as sending after this is queued again (the instance probably stopped mid-send)
+    stuck-after: 5m
+    # loopback and private networks (10.x, 192.168.x, ...) are refused unless this is true.
+    # Cloud metadata and link-local addresses are refused either way.
+    allow-private-addresses: ${WEBHOOK_ALLOW_PRIVATE:false}
   checks:
     tls:
       expiry-warning-days: 14

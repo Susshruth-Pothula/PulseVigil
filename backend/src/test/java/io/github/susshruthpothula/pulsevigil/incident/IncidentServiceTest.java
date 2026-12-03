@@ -4,6 +4,7 @@ import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.DOWN;
 import static io.github.susshruthpothula.pulsevigil.check.CheckStatus.UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import io.github.susshruthpothula.pulsevigil.check.CheckResult;
 import io.github.susshruthpothula.pulsevigil.check.CheckResultRepository;
@@ -17,6 +18,7 @@ import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
 import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
+import io.github.susshruthpothula.pulsevigil.webhook.WebhookAlerts;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -241,7 +243,8 @@ class IncidentServiceTest {
     @Test
     void zeroCooldownNeverReopens(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                   @Autowired CheckRegions regions) {
-        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO);
+        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
+                noAlerts());
         Instant resolvedAt = outageThenRecovery();
         Instant downAgain = resolvedAt.plusSeconds(60);
         bothDown(downAgain, "Connection refused");
@@ -254,7 +257,8 @@ class IncidentServiceTest {
     void zeroCooldownDoesntReopenEvenIfResolvedAtIsAheadOfOurClock(@Autowired IncidentRepository repo,
                                                                     @Autowired OutageQuorum quorum,
                                                                     @Autowired CheckRegions regions) {
-        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO);
+        IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
+                noAlerts());
         resolvedAheadOfOurClock();
         bothDown(NOW, "Connection refused");
 
@@ -288,7 +292,8 @@ class IncidentServiceTest {
     @Test
     void negativeCooldownStopsStartup(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                       @Autowired CheckRegions regions) {
-        assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1)))
+        assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1),
+                noAlerts()))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -423,5 +428,11 @@ class IncidentServiceTest {
 
     private List<Incident> allIncidents() {
         return incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 10));
+    }
+
+    // services built by hand here aren't Spring proxies, so there's no transaction for the real alerts to join.
+    // Webhook alerts have their own tests in the webhook package.
+    private static WebhookAlerts noAlerts() {
+        return mock(WebhookAlerts.class);
     }
 }
