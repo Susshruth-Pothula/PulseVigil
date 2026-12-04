@@ -131,6 +131,7 @@ A few things to know:
 - If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
 - **`ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` only matter on the first start**, when there are no users yet. To set a new admin password later, see Troubleshooting.
 - **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
+- **How long data is kept:** raw check results 7 days, hourly rollups (checks, up checks and response times per monitor, region and hour) 90 days, daily rollups indefinitely. The backend deletes old data once an hour; the settings are `pulsevigil.retention.*` in `application.yml`. Raw results have to be kept at least 3 days and hourly rollups at least 4, otherwise the backend doesn't start: the rollups are recalculated over the last 2 or 3 days, and recalculating over deleted results would delete those rollups too.
 
 ### Troubleshooting
 - **`release version 21 not supported`**: Maven is using an older JDK. Point `JAVA_HOME` at JDK 21 or newer.
@@ -146,6 +147,7 @@ A few things to know:
   - `DELETE 0`: nothing was deleted, because there are other users or no user called `admin`. Deleting the admin wouldn't bring it back then. You can see who's there with `docker compose exec -T db psql -U pulsevigil -d pulsevigil -c "select username, role from users"`.
 
   Deleting the admin also deletes the API keys it created. Monitors and their check results stay. If you set `ADMIN_USERNAME` to something else, use that name instead of `admin`.
+- **The backend stops at startup in migration 14 (`add check result rollups`)**: this migration can't run inside a transaction, so if it fails, the parts before the error stay. Flyway doesn't record the failed attempt and runs it again from the top on the next start, and every step in it can safely run twice. So fix what the error says (for example, the database has to be the `timescale/timescaledb` image) and start the backend again, nothing has to be cleaned up by hand.
 - **"Can't reach the server" on the login page**: the backend isn't running on port 8080, or `BACKEND_URL` points to the wrong place.
 - **Logged out after restarting the backend**: that's expected when `JWT_SECRET` isn't set, see Configuration.
 - **`npm ci` complains about the Node version**: you need Node.js 22.22 or newer.

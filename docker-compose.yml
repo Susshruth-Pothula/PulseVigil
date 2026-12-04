@@ -5,9 +5,10 @@ x-agent-env: &agent-env
   REDIS_HOST: redis
   # Same list the backend needs. An agent won't start if its own CHECK_REGION isn't in it.
   CHECK_REGIONS: ${CHECK_REGIONS:-eu-central,us-east,ap-south}
-  # agents only run checks, the main backend queues them and handles incidents
+  # agents only run checks, the main backend queues them, handles incidents and deletes old data
   PULSEVIGIL_SCHEDULER_ENABLED: "false"
   PULSEVIGIL_INCIDENTS_ENABLED: "false"
+  PULSEVIGIL_RETENTION_ENABLED: "false"
 
 x-agent: &agent
   build: ./backend

@@ -46,6 +46,14 @@ pulsevigil:
     evaluate-interval-ms: 10000
     # going down again this soon after recovering reopens the same incident (0 turns it off)
     flap-cooldown: 5m
+  retention:
+    # deletes old check results and hourly rollups, only in the main backend. Daily rollups are kept indefinitely.
+    enabled: true
+    initial-delay-ms: 60000
+    run-interval-ms: 3600000
+    # at least 3 and 4 days: longer than the rollups look back when they refresh (see V14)
+    raw: 7d
+    hourly: 90d
   webhooks:
     # sending and reminders run together with incidents (main backend only)
     send-interval-ms: 2000
