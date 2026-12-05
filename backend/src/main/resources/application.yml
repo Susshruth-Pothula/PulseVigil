@@ -54,6 +54,10 @@ pulsevigil:
     # at least 3 and 4 days: longer than the rollups look back when they refresh (see V14)
     raw: 7d
     hourly: 90d
+  slo:
+    # percent of checks that should be up, over a rolling window of this length (at most as long as hourly rollups)
+    target: 99.9
+    window: 30d
   webhooks:
     # sending and reminders run together with incidents (main backend only)
     send-interval-ms: 2000

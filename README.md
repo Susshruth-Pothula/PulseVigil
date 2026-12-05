@@ -166,6 +166,8 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | PUT | `/api/monitors/{id}` | Replace a monitor |
 | DELETE | `/api/monitors/{id}` | Delete a monitor (204) |
 | GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
+| GET | `/api/monitors/{id}/uptime` | Uptime over 24h, 7d, 30d and 90d, per region over 24h, and the SLO with its error budget. See Uptime and SLO below |
+| GET | `/api/uptime` | Every monitor's uptime over one window. `?window=24h` (default), `7d`, `30d` or `90d` |
 | GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
 | GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
 | POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
@@ -197,6 +199,11 @@ Request body for monitor POST and PUT:
 }
 ```
 `name`, `type` and `target` are required. `type` is one of `HTTP`, `TLS`, `DNS` or `TCP`. `intervalSeconds` (30-86400, default 60), `timeoutMs` (100-60000, default 5000), `expectedStatus` (100-599) and `enabled` (default true) are optional. Invalid input returns 400 with the problem for each field, and an unknown id returns 404.
+
+### Uptime and SLO
+- **Uptime** is the share of checks that were up, from all regions together, as a percentage to 3 decimals, rounded down (so it only shows 100.000 if nothing failed). One region failing on its own lowers it, even when no incident opens. With no checks in a window it's `null`, not 100.
+- **Maintenance**: checks during a maintenance window of that monitor don't count. For the last 7 days (as long as raw results are kept) that's exact. Anything older comes from hourly rollups, and there every hour that touches a maintenance window is left out whole: a window from 22:10 to 23:20 leaves out 22:00 to 00:00. Each window in the response says which applies: `maintenanceExclusion` is `EXACT`, or `HOURLY_BEFORE_EXACT_FROM` with the time it's exact from in `exactFrom`. The oldest hour of a 30d or 90d window counts whole too, so it can reach up to 59 minutes further back than `from`.
+- **SLO**: `pulsevigil.slo.target` (default 99.9) over a rolling `pulsevigil.slo.window` (default 30 days), the same for every monitor. `errorBudgetRemaining` is 1 when nothing was spent, 0 when it's used up and below 0 when it's overspent. The downtime minutes are an estimate: they count the window minus maintenance as checked time, while uptime counts checks.
 
 ### API keys
 API keys are for scripts and other tools that can't log in with a password. An admin who logged in with a password can create one with `POST /api/api-keys`. The response contains the key, and that's the only time you'll see it, because only a hash of it is stored. Send it as `X-API-Key: <key>` instead of the bearer token. A key gets the role it was created with (`VIEWER` by default). API keys can't create or revoke other keys, so a leaked key can't be used to make new ones.

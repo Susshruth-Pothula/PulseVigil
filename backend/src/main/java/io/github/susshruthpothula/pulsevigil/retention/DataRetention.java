@@ -60,6 +60,16 @@ public class DataRetention {
         return new Dropped(rawChunks, hourlyChunks);
     }
 
+    /** How long raw check results are kept. Anything newer than this is complete, retention hasn't touched it. */
+    public Duration raw() {
+        return raw;
+    }
+
+    /** How long hourly rollups are kept. */
+    public Duration hourly() {
+        return hourly;
+    }
+
     // drop_chunks returns one row per dropped chunk. The table name is one of the two above, never user input.
     private int dropChunks(String table, Instant olderThan) {
         return jdbc.queryForList("SELECT drop_chunks('" + table + "', older_than => CAST(? AS timestamptz))",
