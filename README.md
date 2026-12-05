@@ -11,7 +11,7 @@ Still a work in progress. The full feature list and build plan is in [docs/PLAN.
 - Worker pool fed by a Redis job queue, so checks can scale out
 - HTTP (with status/body checks), TLS certificate expiry, DNS and TCP checks
 - Incidents that go open -> acknowledged -> resolved, with dedup, cooldowns and maintenance windows
-- Webhook alerts (Slack, Telegram, generic) with retries
+- Signed webhook alerts with retries and reminders
 - Time-series storage with retention, plus SLO / error budget numbers
 - JWT login, admin/viewer roles and API keys
 - React dashboard with live updates over WebSockets, and a public status page
@@ -248,6 +248,28 @@ The agents are the same backend image with the scheduler turned off. Compose giv
 When an agent was down for a while, it skips the checks that waited in its queue for more than 5 minutes (`pulsevigil.worker.max-job-age`) instead of running all of them at once.
 
 The backend image here is only what the agents need. Running the whole app (backend and frontend) in Docker comes later.
+
+## Alerts
+When an incident opens, reopens or resolves, PulseVigil POSTs JSON to every enabled webhook (`POST /api/webhooks`). They're generic, so Slack and Telegram would need a small relay for now.
+
+| Event | Sent when |
+|---|---|
+| `incident.opened` | Most regions agree the monitor is down |
+| `incident.reopened` | It goes down again within 5 minutes of recovering, so a flapping site keeps one incident |
+| `incident.resolved` | It's back up (also during maintenance) |
+| `incident.reminder` | Optional per webhook (`reminderMinutes`), repeated while the incident is open and nobody acknowledged it |
+
+Acknowledging an incident stops the reminders. During maintenance nothing opens or reopens and no reminders go out.
+
+The body has the event, `occurredAt` and the whole incident as it is at that moment (monitor, regions down, cause, reopen count, acknowledgement), so a later alert makes sense without the earlier ones. The headers are `X-PulseVigil-Event`, `X-PulseVigil-Delivery`, `X-PulseVigil-Timestamp` and `X-PulseVigil-Signature`.
+
+**Signature:** `sha256=` followed by the hex HMAC-SHA256 of `<timestamp>.<raw body>`, keyed with the webhook's secret (`whsec_...`). The secret is only shown once, when the webhook is created. Receivers should compare in constant time and refuse old timestamps, so a recorded request can't be replayed.
+
+**Retries:** any 2xx counts as delivered. Network errors, timeouts, 408, 429 and 5xx are tried again, 6 attempts in total with exponential backoff and jitter (about 30s, 2m, 8m, 32m and 1h apart). On 429 and 503 the receiver's `Retry-After` is used instead. Other codes and redirects fail straight away.
+
+**Duplicates and stale alerts:** alerts for one incident and webhook go out oldest first. An alert is skipped if a newer one for that incident already arrived and a reminder is skipped if the incident was acknowledged or resolved in the meantime. In rare cases a request arrives twice. The `X-PulseVigil-Delivery` value is the same both times, so receivers can drop the second one.
+
+**Security:** private and loopback addresses are refused unless `WEBHOOK_ALLOW_PRIVATE=true`. Cloud metadata and other reserved addresses are always refused. The address is checked every time a request goes out, after the hostname is looked up, so a DNS change can't sneak past it.
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))
