@@ -14,6 +14,8 @@ export type Monitor = {
   enabled: boolean
   createdAt: string
   updatedAt: string
+  // in an active maintenance window: checks run, but no incidents open
+  inMaintenance: boolean
 }
 
 export type CheckResult = {

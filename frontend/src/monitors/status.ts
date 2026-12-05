@@ -20,14 +20,6 @@ export function statusOf({ monitor, results }: MonitorView): MonitorStatus {
   return results[0].status === 'UP' ? 'up' : 'down'
 }
 
-// Share of the given checks that were up, to one decimal. This is a success rate over
-// a number of checks, not uptime over a period of time.
-export function successRate(results: CheckResult[] | null): number | null {
-  if (!results || results.length === 0) return null
-  const up = results.filter((r) => r.status === 'UP').length
-  return Math.round((up / results.length) * 1000) / 10
-}
-
 export type StatusCounts = Record<MonitorStatus, number>
 
 export function countByStatus(views: MonitorView[]): StatusCounts {

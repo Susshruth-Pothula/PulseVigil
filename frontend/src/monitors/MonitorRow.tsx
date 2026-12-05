@@ -1,11 +1,14 @@
 import { Link } from 'react-router'
 import { HeartbeatBars } from './HeartbeatBars.tsx'
-import { formatInterval, STATUS_LABELS, statusOf, successRate, type MonitorView } from './status.ts'
+import { formatInterval, STATUS_LABELS, statusOf, type MonitorView } from './status.ts'
+import { formatUptime } from './uptime.ts'
 
-export function MonitorRow({ view, canEdit }: { view: MonitorView; canEdit: boolean }) {
+// uptime: the monitor's 24h uptime (null when it had no checks), or undefined when uptime couldn't be loaded
+type Props = { view: MonitorView; canEdit: boolean; uptime: number | null | undefined }
+
+export function MonitorRow({ view, canEdit, uptime }: Props) {
   const { monitor, results } = view
   const status = statusOf(view)
-  const rate = successRate(results)
   const latest = results?.[0]
 
   const meta = [monitor.type, `every ${formatInterval(monitor.intervalSeconds)}`]
@@ -20,22 +23,23 @@ export function MonitorRow({ view, canEdit }: { view: MonitorView; canEdit: bool
         </div>
         <div className="monitor-meta">
           <span className={`status-label ${status}`}>{STATUS_LABELS[status]}</span>
+          {monitor.inMaintenance && <span className="maintenance-badge">Maintenance</span>}
           {' · '}
           {meta.join(' · ')}
         </div>
       </div>
       <HeartbeatBars results={results} />
-      <div className="success-rate">
-        {rate === null ? (
-          <span className="muted">–</span>
+      <div className="uptime-cell">
+        {uptime === undefined ? (
+          <span className="muted" title="Uptime couldn't be loaded">
+            –
+          </span>
+        ) : uptime === null ? (
+          <span className="muted">No data</span>
         ) : (
-          <>
-            <span className={`rate ${status}`}>{rate}%</span>
-            <span className="rate-label">
-              of last {results!.length} {results!.length === 1 ? 'check' : 'checks'}
-            </span>
-          </>
+          <span className={`rate ${status}`}>{formatUptime(uptime)}</span>
         )}
+        <span className="rate-label">uptime 24h</span>
       </div>
       {canEdit && (
         <Link

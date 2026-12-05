@@ -111,6 +111,7 @@ describe('intervals', () => {
       enabled: false,
       createdAt: '2026-11-28T10:00:00Z',
       updatedAt: '2026-11-28T10:00:00Z',
+      inMaintenance: false,
     }
     expect(valuesFrom(monitor)).toEqual({
       name: 'Shop',

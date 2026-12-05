@@ -19,6 +19,7 @@ const saved: Monitor = {
   enabled: true,
   createdAt: '2026-11-28T10:00:00Z',
   updatedAt: '2026-11-28T10:00:00Z',
+  inMaintenance: false,
 }
 
 function renderAt(path: string) {

@@ -4,8 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import type { Incident } from '../api/incidents.ts'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
+import type { UptimeRow } from '../api/uptime.ts'
 import { MAX_PARALLEL_REQUESTS } from '../monitors/loadMonitors.ts'
-import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import { gate, inMinutes, mockApi, noUptimeList, saveSession } from '../test/mockApi.ts'
 import { REFRESH_MS } from './MonitorsPage.tsx'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
@@ -23,6 +24,7 @@ function monitor(id: number, overrides: Partial<Monitor> = {}): Monitor {
     enabled: true,
     createdAt: '2026-11-28T10:00:00Z',
     updatedAt: '2026-11-28T10:00:00Z',
+    inMaintenance: false,
     ...overrides,
   }
 }
@@ -40,6 +42,15 @@ function results(statuses: ('UP' | 'DOWN')[], responseTimeMs = 120): CheckResult
 }
 
 const resultsUrl = (id: number) => `GET /api/monitors/${id}/results?limit=30`
+const uptimeUrl = 'GET /api/uptime?window=24h'
+
+function uptimeRow(monitorId: number, uptime: number | null, checks: number, upChecks: number): UptimeRow {
+  return { monitorId, name: `Monitor ${monitorId}`, uptime, checks, upChecks }
+}
+
+function uptimeList(rows: UptimeRow[]) {
+  return Response.json({ ...noUptimeList(), monitors: rows })
+}
 
 function renderLoggedIn() {
   saveSession('t', inMinutes(30))
@@ -60,7 +71,7 @@ function tile(label: string): string | null {
 }
 
 describe('monitor list', () => {
-  it('shows each monitor with its status, details, bars and success rate', async () => {
+  it('shows each monitor with its status, details, bars and 24h uptime', async () => {
     mockApi({
       'GET /api/auth/me': () => Response.json(admin),
       'GET /api/monitors': () =>
@@ -74,6 +85,8 @@ describe('monitor list', () => {
       [resultsUrl(2)]: () => Response.json(results(['DOWN', 'DOWN'], 3)),
       [resultsUrl(3)]: () => Response.json(results(['UP'])),
       [resultsUrl(4)]: () => Response.json([]),
+      [uptimeUrl]: () =>
+        uptimeList([uptimeRow(1, 99.95, 2000, 1999), uptimeRow(2, 0, 10, 0), uptimeRow(3, 100, 5, 5), uptimeRow(4, null, 0, 0)]),
     })
 
     renderLoggedIn()
@@ -81,16 +94,16 @@ describe('monitor list', () => {
     expect(await screen.findByText('API')).toBeInTheDocument()
 
     expect(row('API')).toHaveTextContent('Up · HTTP · every 1 min · 182 ms')
-    expect(row('API')).toHaveTextContent('75%of last 4 checks')
+    await waitFor(() => expect(row('API')).toHaveTextContent('99.95%uptime 24h'))
     expect(within(row('API')).getByRole('img')).toHaveAccessibleName('Last 4 checks: 3 up, 1 down')
 
     expect(row('Database')).toHaveTextContent('Down · TCP · every 5 min · 3 ms')
-    expect(row('Database')).toHaveTextContent('0%of last 2 checks')
+    expect(row('Database')).toHaveTextContent('0%uptime 24h')
 
     expect(row('Old site')).toHaveTextContent('Paused')
-    expect(row('Old site')).toHaveTextContent('100%of last 1 check')
-    expect(row('Old site')).not.toHaveTextContent('1 checks')
+    expect(row('Old site')).toHaveTextContent('100%uptime 24h')
     expect(row('New site')).toHaveTextContent('Pending · HTTP · every 1 min')
+    expect(row('New site')).toHaveTextContent('No datauptime 24h')
     expect(within(row('New site')).getByRole('img')).toHaveAccessibleName('No checks yet')
   })
 
@@ -288,6 +301,149 @@ describe('ongoing incidents in the summary', () => {
     expect(await screen.findByText('Monitor 1')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Ongoing incidents/ })).toHaveTextContent('Ongoing incidents–')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('uptime', () => {
+  function summaryUptime(): string | null {
+    const summary = screen.getByRole('region', { name: 'Current status' })
+    return within(summary).getByText('Uptime 24h, all monitors').nextElementSibling?.textContent ?? null
+  }
+
+  // 1 of 1 and 500 of 1000: 501 of 1001 checks, not the 75% an average of the two percentages would be
+  it('shows all monitors together in the summary, counting every check once', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1), monitor(2)]),
+      [resultsUrl(1)]: () => Response.json(results(['UP'])),
+      [resultsUrl(2)]: () => Response.json(results(['DOWN'])),
+      [uptimeUrl]: () => uptimeList([uptimeRow(1, 100, 1, 1), uptimeRow(2, 50, 1000, 500)]),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('Monitor 1')
+
+    await waitFor(() => expect(summaryUptime()).toBe('50.049%'))
+  })
+
+  it('says No data, not 100%, when there were no checks', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1)]),
+      [resultsUrl(1)]: () => Response.json([]),
+      [uptimeUrl]: () => uptimeList([uptimeRow(1, null, 0, 0)]),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('Monitor 1')
+
+    await waitFor(() => expect(summaryUptime()).toBe('No data'))
+    expect(row('Monitor 1')).toHaveTextContent('No datauptime 24h')
+  })
+
+  it("still shows the monitors when uptime can't be loaded", async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1)]),
+      [resultsUrl(1)]: () => Response.json(results(['UP'])),
+      [uptimeUrl]: () => Response.json({ detail: 'boom' }, { status: 500 }),
+    })
+
+    renderLoggedIn()
+
+    expect(await screen.findByText('Monitor 1')).toBeInTheDocument()
+    expect(row('Monitor 1')).toHaveTextContent('Up · HTTP')
+    expect(row('Monitor 1')).toHaveTextContent('–uptime 24h')
+    expect(summaryUptime()).toBe('–')
+    expect(tile('Up')).toBe('1')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the monitors and their counts when a later uptime refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let uptimeCalls = 0
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1, { name: 'API' })]),
+      [resultsUrl(1)]: () => Response.json(results(['UP'])),
+      [uptimeUrl]: () => {
+        uptimeCalls++
+        return uptimeCalls === 1 ? uptimeList([uptimeRow(1, 99.95, 2000, 1999)]) : Response.json({}, { status: 500 })
+      },
+    })
+
+    renderLoggedIn()
+    await waitFor(() => expect(row('API')).toHaveTextContent('99.95%uptime 24h'))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    })
+
+    await waitFor(() => expect(row('API')).toHaveTextContent('–uptime 24h'))
+    expect(uptimeCalls).toBe(2)
+    expect(row('API')).toHaveTextContent('Up · HTTP · every 1 min')
+    expect(tile('Up')).toBe('1')
+    expect(summaryUptime()).toBe('–')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument()
+  })
+
+  it('shows –, never NaN%, when the uptime counts are malformed', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1)]),
+      [resultsUrl(1)]: () => Response.json(results(['UP'])),
+      [uptimeUrl]: () => uptimeList([{ monitorId: 1, name: 'Monitor 1', uptime: 'lots', checks: 10 } as unknown as UptimeRow]),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('Monitor 1')
+
+    await waitFor(() => expect(summaryUptime()).toBe('–'))
+    expect(row('Monitor 1')).toHaveTextContent('–uptime 24h')
+    expect(document.body).not.toHaveTextContent('NaN')
+  })
+
+  // it's read from the monitor on every refresh, never worked out from its status
+  it('takes the maintenance badge away when the next refresh says maintenance is over', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let listCalls = 0
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => {
+        listCalls++
+        return Response.json([monitor(1, { name: 'API', inMaintenance: listCalls === 1 })])
+      },
+      [resultsUrl(1)]: () => Response.json(results(['DOWN'])),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('API')
+    expect(within(row('API')).getByText('Maintenance')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    })
+
+    await waitFor(() => expect(within(row('API')).queryByText('Maintenance')).not.toBeInTheDocument())
+    expect(listCalls).toBe(2)
+    expect(row('API')).toHaveTextContent('Down')
+  })
+
+  it('marks monitors that are under maintenance', async () => {
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () =>
+        Response.json([monitor(1, { name: 'API', inMaintenance: true }), monitor(2, { name: 'Shop' })]),
+      [resultsUrl(1)]: () => Response.json(results(['DOWN'])),
+      [resultsUrl(2)]: () => Response.json(results(['UP'])),
+    })
+
+    renderLoggedIn()
+    await screen.findByText('API')
+
+    expect(within(row('API')).getByText('Maintenance')).toBeInTheDocument()
+    expect(within(row('Shop')).queryByText('Maintenance')).not.toBeInTheDocument()
   })
 })
 

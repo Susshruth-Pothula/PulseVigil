@@ -11,17 +11,26 @@ import {
   type Monitor,
 } from '../api/monitors.ts'
 import { monitorIncidents, type Incident } from '../api/incidents.ts'
+import { monitorUptime, type MonitorUptime } from '../api/uptime.ts'
 import { useAuth } from '../auth/context.ts'
 import { IncidentList } from '../incidents/IncidentList.tsx'
 import { summarize } from '../monitors/chartGeometry.ts'
 import { HeartbeatBars } from '../monitors/HeartbeatBars.tsx'
 import { ResponseTimeChart } from '../monitors/ResponseTimeChart.tsx'
-import { formatInterval, STATUS_LABELS, statusOf, successRate } from '../monitors/status.ts'
+import { formatInterval, STATUS_LABELS, statusOf } from '../monitors/status.ts'
+import { UptimePanel } from '../monitors/UptimePanel.tsx'
 import { REFRESH_MS } from './MonitorsPage.tsx'
 
-// incidents is null when they couldn't be loaded yet; the rest of the page still shows.
-// incidentsStale means the last refresh of them failed and the ones shown are from before.
-type Loaded = { monitor: Monitor; results: CheckResult[]; incidents: Incident[] | null; incidentsStale: boolean }
+// incidents and uptime are null when they couldn't be loaded yet; the rest of the page still shows.
+// The *Stale flags mean the last refresh of them failed and what's shown is from before.
+type Loaded = {
+  monitor: Monitor
+  results: CheckResult[]
+  incidents: Incident[] | null
+  incidentsStale: boolean
+  uptime: MonitorUptime | null
+  uptimeStale: boolean
+}
 
 function actionMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) return "You don't have permission to change monitors."
@@ -57,10 +66,14 @@ export function MonitorDetailPage() {
 
     async function load() {
       try {
-        const [monitor, results, incidents] = await Promise.all([
+        const [monitor, results, incidents, uptime] = await Promise.all([
           getMonitor(id, controller.signal),
           recentResults(id, controller.signal, CHART_CHECKS),
           monitorIncidents(id, controller.signal).catch((err: unknown) => {
+            if (isAbortError(err)) throw err
+            return null
+          }),
+          monitorUptime(id, controller.signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
           }),
@@ -72,6 +85,8 @@ export function MonitorDetailPage() {
           results,
           incidents: incidents ?? previous?.incidents ?? null,
           incidentsStale: incidents === null && (previous?.incidents ?? null) !== null,
+          uptime: uptime ?? previous?.uptime ?? null,
+          uptimeStale: uptime === null && (previous?.uptime ?? null) !== null,
         }))
         setError(null)
       } catch (err) {
@@ -147,7 +162,6 @@ export function MonitorDetailPage() {
   const results = data?.results ?? null
   const status = data ? statusOf({ monitor: data.monitor, results: data.results }) : null
   const latest = results?.[0]
-  const rate = successRate(results)
   const summary = results ? summarize(results) : null
 
   // One heading and layout in every state; only the content below changes.
@@ -227,7 +241,10 @@ export function MonitorDetailPage() {
         <>
           <div className="status-strip">
             <HeartbeatBars results={data.results} />
-            <span className={`status-pill ${status}`}>{STATUS_LABELS[status]}</span>
+            <span className="status-tags">
+              {data.monitor.inMaintenance && <span className="maintenance-badge">Maintenance</span>}
+              <span className={`status-pill ${status}`}>{STATUS_LABELS[status]}</span>
+            </span>
           </div>
           {latest?.status === 'DOWN' && latest.error && monitor?.enabled && (
             <p className="latest-error">Last check failed: {latest.error}</p>
@@ -242,18 +259,18 @@ export function MonitorDetailPage() {
               <dt>Average response</dt>
               <dd>{summary?.average === null || !summary ? '–' : `${summary.average} ms`}</dd>
             </div>
-            <div>
-              <dt>Success rate</dt>
-              <dd>
-                {rate === null ? '–' : `${rate}%`}
-                {rate !== null && (
-                  <span className="stat-note">
-                    of last {data.results.length} {data.results.length === 1 ? 'check' : 'checks'}
-                  </span>
-                )}
-              </dd>
-            </div>
           </dl>
+
+          {data.uptimeStale && (
+            <p className="refresh-error" role="status">
+              Couldn't refresh uptime. Showing the last loaded numbers.
+            </p>
+          )}
+          {data.uptime === null ? (
+            <p className="muted">Couldn't load uptime.</p>
+          ) : (
+            <UptimePanel uptime={data.uptime} />
+          )}
 
           <ResponseTimeChart results={data.results} intervalSeconds={data.monitor.intervalSeconds} />
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
-import { countByStatus, formatInterval, mapWithLimit, statusOf, successRate } from './status.ts'
+import { countByStatus, formatInterval, mapWithLimit, statusOf } from './status.ts'
 
 function monitor(overrides: Partial<Monitor> = {}): Monitor {
   return {
@@ -14,6 +14,7 @@ function monitor(overrides: Partial<Monitor> = {}): Monitor {
     enabled: true,
     createdAt: '2026-11-28T10:00:00Z',
     updatedAt: '2026-11-28T10:00:00Z',
+    inMaintenance: false,
     ...overrides,
   }
 }
@@ -36,19 +37,6 @@ describe('statusOf', () => {
   it('is pending before the first check and unknown when results failed to load', () => {
     expect(statusOf({ monitor: monitor(), results: [] })).toBe('pending')
     expect(statusOf({ monitor: monitor(), results: null })).toBe('unknown')
-  })
-})
-
-describe('successRate', () => {
-  it('is the share of checks that were up, to one decimal', () => {
-    expect(successRate([result('UP'), result('UP'), result('DOWN')])).toBe(66.7)
-    expect(successRate([result('UP')])).toBe(100)
-    expect(successRate([result('DOWN')])).toBe(0)
-  })
-
-  it('has no value without checks', () => {
-    expect(successRate([])).toBeNull()
-    expect(successRate(null)).toBeNull()
   })
 })
 

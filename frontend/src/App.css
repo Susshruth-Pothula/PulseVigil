@@ -259,7 +259,7 @@
   background: var(--down);
 }
 
-.success-rate {
+.uptime-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -587,7 +587,7 @@ select[aria-invalid='true'] {
 
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 12px;
   margin: 0;
 }
@@ -608,13 +608,6 @@ select[aria-invalid='true'] {
   margin: 2px 0 0;
   font-size: 18px;
   font-weight: 600;
-}
-
-.stat-note {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--muted);
 }
 
 .chart-panel {
@@ -821,6 +814,144 @@ select[aria-invalid='true'] {
 
 .incident-tile strong {
   font-size: 16px;
+}
+
+.uptime-tile {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.uptime-tile strong {
+  font-size: 16px;
+  color: var(--text);
+}
+
+/* Checks still run during maintenance, but no incidents open. */
+.maintenance-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--warn);
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.status-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-tags .maintenance-badge {
+  margin-left: 0;
+}
+
+.uptime-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.uptime-panel h2 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.uptime-regions,
+.uptime-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.slo-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.slo-panel p {
+  margin: 6px 0 0;
+}
+
+.slo-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.slo-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.slo-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.slo-pill.met {
+  background: rgba(63, 185, 80, 0.15);
+  color: var(--up);
+}
+
+.slo-pill.missed {
+  background: rgba(248, 81, 73, 0.15);
+  color: var(--down);
+}
+
+.budget {
+  margin-top: 10px;
+}
+
+.budget-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.budget-label strong {
+  color: var(--text);
+}
+
+.budget-label strong.overspent {
+  color: var(--down);
+}
+
+.budget-bar {
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.budget-fill {
+  height: 100%;
+  background: var(--up);
+}
+
+.budget-fill.overspent {
+  background: var(--down);
+}
+
+.budget-minutes {
+  font-size: 12px;
 }
 
 .incident-tile.has-open {

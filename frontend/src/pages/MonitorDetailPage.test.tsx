@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import type { Incident } from '../api/incidents.ts'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
-import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import type { MonitorUptime, Slo } from '../api/uptime.ts'
+import { formatTime } from '../incidents/format.ts'
+import { gate, inMinutes, mockApi, noUptime, saveSession } from '../test/mockApi.ts'
 import { REFRESH_MS } from './MonitorsPage.tsx'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
@@ -21,6 +23,7 @@ const shop: Monitor = {
   enabled: true,
   createdAt: '2026-11-28T10:00:00Z',
   updatedAt: '2026-11-28T10:00:00Z',
+  inMaintenance: false,
 }
 
 const resultsUrl = 'GET /api/monitors/7/results?limit=200'
@@ -70,7 +73,7 @@ describe('monitor detail page', () => {
     expect(screen.getByText('Last check failed: Timed out after 5000 ms')).toBeInTheDocument()
     expect(stat('Latest response')).toBe('5000 ms')
     expect(stat('Average response')).toBe('200 ms')
-    expect(stat('Success rate')).toBe('66.7%of last 3 checks')
+    expect(screen.queryByText('Success rate')).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: /Response time chart for the last 3 checks/ })).toBeInTheDocument()
   })
 
@@ -116,6 +119,198 @@ describe('monitor detail page', () => {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
     }
+  })
+})
+
+describe('uptime and SLO', () => {
+  const uptimeUrl = 'GET /api/monitors/7/uptime'
+  const exactFrom = '2026-11-22T12:00:00Z'
+
+  function uptime(slo: Partial<Slo> = {}): MonitorUptime {
+    const base = noUptime(7)
+    const values: Record<string, number | null> = { '24h': 99.95, '7d': 100, '30d': 99.95, '90d': null }
+    return {
+      ...base,
+      windows: base.windows.map((window) => ({
+        ...window,
+        uptime: values[window.window],
+        // 30d and 90d reach further back than raw results are kept
+        maintenanceExclusion: window.window === '30d' || window.window === '90d' ? 'HOURLY_BEFORE_EXACT_FROM' : 'EXACT',
+        exactFrom: window.window === '30d' || window.window === '90d' ? exactFrom : window.from,
+      })),
+      regions24h: [
+        { region: 'eu-central', uptime: 100, checks: 1000, upChecks: 1000 },
+        { region: 'us-east', uptime: 99.9, checks: 1000, upChecks: 999 },
+      ],
+      slo: {
+        ...base.slo,
+        uptime: 99.95,
+        met: true,
+        errorBudgetRemaining: 0.5,
+        usedDowntimeMinutes: 21.6,
+        ...slo,
+      },
+    }
+  }
+
+  function routes(answer: () => Response) {
+    return {
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors/7': () => Response.json(shop),
+      [resultsUrl]: () => Response.json(results([['UP', 100]])),
+      [uptimeUrl]: answer,
+    }
+  }
+
+  function slo(): HTMLElement {
+    return screen.getByRole('group', { name: /SLO/ })
+  }
+
+  function budgetFill(): HTMLElement | null {
+    return slo().querySelector('.budget-fill')
+  }
+
+  it('shows uptime for every window and per region', async () => {
+    mockApi(routes(() => Response.json(uptime())))
+
+    renderAt('/monitors/7')
+
+    expect(await screen.findByText('Uptime 24h')).toBeInTheDocument()
+    expect(stat('Uptime 24h')).toBe('99.95%')
+    expect(stat('Uptime 7d')).toBe('100%')
+    expect(stat('Uptime 30d')).toBe('99.95%')
+    expect(stat('Uptime 90d')).toBe('No data')
+    expect(screen.getByText(/Per region, 24h:/)).toHaveTextContent('eu-central 100% · us-east 99.9%')
+  })
+
+  it('says maintenance is left out in whole hours only for the windows where it is, from exactFrom', async () => {
+    mockApi(routes(() => Response.json(uptime())))
+
+    renderAt('/monitors/7')
+
+    const note = await screen.findByText(/maintenance is left out in whole hours/)
+    expect(note).toHaveTextContent(`30d and 90d: before ${formatTime(exactFrom)},`)
+    expect(note).not.toHaveTextContent('24h')
+    expect(note).not.toHaveTextContent('7d')
+  })
+
+  it('has no whole-hours note when every window is exact', async () => {
+    mockApi(routes(() => Response.json(noUptime(7))))
+
+    renderAt('/monitors/7')
+
+    expect(await screen.findByText('Uptime 24h')).toBeInTheDocument()
+    expect(screen.queryByText(/whole hours/)).not.toBeInTheDocument()
+  })
+
+  it('shows a met SLO with the error budget left', async () => {
+    mockApi(routes(() => Response.json(uptime())))
+
+    renderAt('/monitors/7')
+
+    await screen.findByText('Uptime 24h')
+    expect(slo()).toHaveTextContent('SLO: 99.9% over 30d')
+    expect(within(slo()).getByText('Met')).toBeInTheDocument()
+    expect(slo()).toHaveTextContent('Uptime 30d: 99.95%')
+    expect(slo()).toHaveTextContent('Error budget left50%')
+    expect(budgetFill()).toHaveStyle({ width: '50%' })
+    expect(slo()).toHaveTextContent('About 21.6 of 43.2 min downtime budget used (an estimate')
+  })
+
+  it('shows an overspent budget as negative, with an empty bar that says why', async () => {
+    mockApi(routes(() => Response.json(uptime({ uptime: 99.8, met: false, errorBudgetRemaining: -1, usedDowntimeMinutes: 86.4 }))))
+
+    renderAt('/monitors/7')
+
+    await screen.findByText('Uptime 24h')
+    expect(within(slo()).getByText('Not met')).toBeInTheDocument()
+    expect(slo()).toHaveTextContent('Error budget left-100% (overspent)')
+    expect(budgetFill()).toHaveStyle({ width: '0%' })
+    expect(budgetFill()).toHaveClass('overspent')
+  })
+
+  it('shows No data yet without saying the SLO was met or missed', async () => {
+    mockApi(routes(() => Response.json(noUptime(7))))
+
+    renderAt('/monitors/7')
+
+    await screen.findByText('Uptime 24h')
+    expect(within(slo()).getByText('No data yet')).toBeInTheDocument()
+    expect(within(slo()).queryByText('Met')).not.toBeInTheDocument()
+    expect(within(slo()).queryByText('Not met')).not.toBeInTheDocument()
+    expect(budgetFill()).toBeNull()
+    expect(slo()).not.toHaveTextContent('budget')
+  })
+
+  it("still shows the monitor when its uptime can't be loaded", async () => {
+    mockApi(routes(() => Response.json({ detail: 'boom' }, { status: 500 })))
+
+    renderAt('/monitors/7')
+
+    expect(await screen.findByRole('heading', { name: 'Shop' })).toBeInTheDocument()
+    expect(screen.getByText("Couldn't load uptime.")).toBeInTheDocument()
+    expect(stat('Latest response')).toBe('100 ms')
+    expect(screen.getByRole('group', { name: /Response time chart/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('marks a monitor that is under maintenance', async () => {
+    mockApi({
+      ...routes(() => Response.json(noUptime(7))),
+      'GET /api/monitors/7': () => Response.json({ ...shop, inMaintenance: true }),
+    })
+
+    renderAt('/monitors/7')
+
+    expect(await screen.findByText('Maintenance')).toBeInTheDocument()
+  })
+
+  it('keeps the last uptime and SLO, and says so, when a refresh of them fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let uptimeCalls = 0
+    mockApi(
+      routes(() => {
+        uptimeCalls++
+        return uptimeCalls === 1 ? Response.json(uptime()) : Response.json({ detail: 'boom' }, { status: 500 })
+      }),
+    )
+
+    renderAt('/monitors/7')
+    await waitFor(() => expect(stat('Uptime 24h')).toBe('99.95%'))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    })
+
+    expect(await screen.findByText("Couldn't refresh uptime. Showing the last loaded numbers.")).toBeInTheDocument()
+    expect(uptimeCalls).toBe(2)
+    expect(stat('Uptime 24h')).toBe('99.95%')
+    expect(within(slo()).getByText('Met')).toBeInTheDocument()
+    expect(stat('Latest response')).toBe('100 ms')
+    expect(screen.queryByText("Couldn't load uptime.")).not.toBeInTheDocument()
+  })
+
+  // it's read from the monitor on every refresh, never worked out from its status
+  it('takes the maintenance badge away when the next refresh says maintenance is over', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let monitorCalls = 0
+    mockApi({
+      ...routes(() => Response.json(noUptime(7))),
+      'GET /api/monitors/7': () => {
+        monitorCalls++
+        return Response.json({ ...shop, inMaintenance: monitorCalls === 1 })
+      },
+    })
+
+    renderAt('/monitors/7')
+    expect(await screen.findByText('Maintenance')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    })
+
+    await waitFor(() => expect(screen.queryByText('Maintenance')).not.toBeInTheDocument())
+    expect(monitorCalls).toBe(2)
   })
 })
 
