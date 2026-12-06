@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router'
 import { useAuth } from '../auth/context.ts'
+import { LiveBadge } from '../live/LiveBadge.tsx'
 import { Logo } from './Logo.tsx'
 
 // The shell around every logged-in page: sidebar on the left, page content on the right.
@@ -25,6 +26,7 @@ export function AppLayout() {
           </NavLink>
         </nav>
         <div className="sidebar-footer">
+          <LiveBadge />
           <div className="current-user">
             <span className="username">{user?.username}</span>
             {user?.roles.map((role) => (

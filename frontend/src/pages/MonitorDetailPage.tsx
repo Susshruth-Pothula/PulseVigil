@@ -13,13 +13,14 @@ import {
 import { monitorIncidents, type Incident } from '../api/incidents.ts'
 import { monitorUptime, type MonitorUptime } from '../api/uptime.ts'
 import { useAuth } from '../auth/context.ts'
+import { useLiveMessages } from '../live/context.ts'
+import { useRefreshLoop } from '../live/useRefreshLoop.ts'
 import { IncidentList } from '../incidents/IncidentList.tsx'
 import { summarize } from '../monitors/chartGeometry.ts'
 import { HeartbeatBars } from '../monitors/HeartbeatBars.tsx'
 import { ResponseTimeChart } from '../monitors/ResponseTimeChart.tsx'
 import { formatInterval, STATUS_LABELS, statusOf } from '../monitors/status.ts'
 import { UptimePanel } from '../monitors/UptimePanel.tsx'
-import { REFRESH_MS } from './MonitorsPage.tsx'
 
 // incidents and uptime are null when they couldn't be loaded yet; the rest of the page still shows.
 // The *Stale flags mean the last refresh of them failed and what's shown is from before.
@@ -55,29 +56,25 @@ export function MonitorDetailPage() {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
 
-  // Same pattern as the list: the next load is planned only after the previous one finishes,
-  // so loads never overlap. Bumping `attempt` restarts the loop and cancels a load in flight.
-  useEffect(() => {
-    // once the monitor is known to be gone there's nothing to refresh; re-running this
-    // effect with notFound set also cancels a load in flight and its timer
-    if (!validId || notFound) return
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    async function load() {
+  // Same loop as the list: loads never overlap, and bumping `attempt` restarts it and cancels a
+  // load in flight. Once the monitor is known to be gone there's nothing left to refresh, so the
+  // loop stops (that also cancels a load in flight and its timer).
+  const reload = useRefreshLoop(
+    async (signal) => {
       try {
         const [monitor, results, incidents, uptime] = await Promise.all([
-          getMonitor(id, controller.signal),
-          recentResults(id, controller.signal, CHART_CHECKS),
-          monitorIncidents(id, controller.signal).catch((err: unknown) => {
+          getMonitor(id, signal),
+          recentResults(id, signal, CHART_CHECKS),
+          monitorIncidents(id, signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
           }),
-          monitorUptime(id, controller.signal).catch((err: unknown) => {
+          monitorUptime(id, signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
           }),
         ])
+        if (signal.aborted) return
         // If only the incidents failed, keep showing the ones already on screen instead of
         // replacing the list, so a message under them (e.g. a failed acknowledge) stays too.
         setData((previous) => ({
@@ -90,24 +87,30 @@ export function MonitorDetailPage() {
         }))
         setError(null)
       } catch (err) {
-        if (controller.signal.aborted || isAbortError(err)) return
+        if (signal.aborted || isAbortError(err)) return
         if (err instanceof ApiError && err.status === 404) {
-          setNotFound(true)
-          return // nothing left to refresh
+          setNotFound(true) // stops the loop
+          return
         }
         setError(err instanceof Error ? err.message : 'Something went wrong.')
       }
-      if (!controller.signal.aborted) {
-        timer = setTimeout(load, REFRESH_MS)
+    },
+    [id, attempt],
+    validId && !notFound,
+  )
+
+  // only this monitor's events matter here; anything about it reloads the whole page
+  useLiveMessages((message) => {
+    if (message.type === 'ready') {
+      reload()
+    } else if (message.monitorId === id) {
+      if (message.type === 'monitor.changed' && message.change === 'DELETED') {
+        setNotFound(true)
+      } else {
+        reload()
       }
     }
-
-    load()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [id, validId, attempt, notFound])
+  })
 
   // When the delete confirmation opens, start on Cancel, the safe choice.
   useEffect(() => {

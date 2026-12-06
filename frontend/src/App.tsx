@@ -3,6 +3,7 @@ import './App.css'
 import { AuthProvider } from './auth/AuthProvider.tsx'
 import { RequireAdmin } from './auth/RequireAdmin.tsx'
 import { RequireAuth } from './auth/RequireAuth.tsx'
+import { LiveProvider } from './live/LiveProvider.tsx'
 import { AppLayout } from './layout/AppLayout.tsx'
 import { EditMonitorPage } from './pages/EditMonitorPage.tsx'
 import { IncidentsPage } from './pages/IncidentsPage.tsx'
@@ -14,37 +15,39 @@ import { NewMonitorPage } from './pages/NewMonitorPage.tsx'
 function App() {
   return (
     <AuthProvider>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route
-          element={
-            <RequireAuth>
-              <AppLayout />
-            </RequireAuth>
-          }
-        >
-          <Route index element={<MonitorsPage />} />
+      <LiveProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
           <Route
-            path="monitors/new"
             element={
-              <RequireAdmin>
-                <NewMonitorPage />
-              </RequireAdmin>
+              <RequireAuth>
+                <AppLayout />
+              </RequireAuth>
             }
-          />
-          <Route path="monitors/:id" element={<MonitorDetailPage />} />
-          <Route path="incidents" element={<IncidentsPage />} />
-          <Route
-            path="monitors/:id/edit"
-            element={
-              <RequireAdmin>
-                <EditMonitorPage />
-              </RequireAdmin>
-            }
-          />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          >
+            <Route index element={<MonitorsPage />} />
+            <Route
+              path="monitors/new"
+              element={
+                <RequireAdmin>
+                  <NewMonitorPage />
+                </RequireAdmin>
+              }
+            />
+            <Route path="monitors/:id" element={<MonitorDetailPage />} />
+            <Route path="incidents" element={<IncidentsPage />} />
+            <Route
+              path="monitors/:id/edit"
+              element={
+                <RequireAdmin>
+                  <EditMonitorPage />
+                </RequireAdmin>
+              }
+            />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </LiveProvider>
     </AuthProvider>
   )
 }

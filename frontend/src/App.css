@@ -132,6 +132,31 @@
   white-space: nowrap;
 }
 
+.live-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.live-live .live-dot {
+  background: var(--up);
+}
+
+.live-connecting .live-dot,
+.live-reconnecting .live-dot {
+  background: var(--warn);
+}
+
 .role-badge {
   font-size: 11px;
   padding: 1px 6px;

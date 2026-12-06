@@ -11,6 +11,9 @@ export default defineConfig({
     proxy: {
       '/api': backend,
       '/actuator': backend,
+      // the dashboard's live connection. The Origin header is left as the browser sent it
+      // (no rewriteWsOrigin), so the backend's same-origin check still applies.
+      '/ws': { target: backend, ws: true },
     },
   },
   test: {

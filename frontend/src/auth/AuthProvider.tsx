@@ -111,8 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => endSession(false), [endSession])
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, sessionExpired, login, logout }),
-    [user, loading, sessionExpired, login, logout],
+    () => ({ user, token: session?.token ?? null, loading, sessionExpired, login, logout }),
+    [user, session, loading, sessionExpired, login, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

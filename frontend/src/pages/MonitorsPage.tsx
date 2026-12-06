@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isAbortError } from '../api/client.ts'
 import { listIncidents, OPEN_COUNT_LIMIT } from '../api/incidents.ts'
+import { recentResults } from '../api/monitors.ts'
 import { listUptime, type AllUptime } from '../api/uptime.ts'
 import { useAuth } from '../auth/context.ts'
-import { loadMonitorViews } from '../monitors/loadMonitors.ts'
+import { useLiveMessages } from '../live/context.ts'
+import { MIN_RELOAD_GAP_MS, useRefreshLoop } from '../live/useRefreshLoop.ts'
+import { loadMonitorViews, MAX_PARALLEL_REQUESTS } from '../monitors/loadMonitors.ts'
 import { MonitorRow } from '../monitors/MonitorRow.tsx'
-import { countByStatus, type MonitorView } from '../monitors/status.ts'
+import { countByStatus, mapWithLimit, type MonitorView } from '../monitors/status.ts'
 import { StatusSummary } from '../monitors/StatusSummary.tsx'
 import { overallUptime, rowUptime } from '../monitors/uptime.ts'
 
-// Until live updates arrive, the list reloads this long after the previous load finished.
-export const REFRESH_MS = 30_000
+export { REFRESH_MS } from '../live/useRefreshLoop.ts'
 
 export function MonitorsPage() {
   const { user } = useAuth()
@@ -23,44 +25,112 @@ export function MonitorsPage() {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  useEffect(() => {
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
+  // When each monitor's shown results were requested. A full load that started earlier than a
+  // single monitor's refresh must not put older results back over the newer ones.
+  const resultsRequestedAt = useRef(new Map<number, number>())
 
-    async function load() {
+  const reload = useRefreshLoop(
+    async (signal) => {
+      const startedAt = performance.now()
       try {
         const [loaded, open, loadedUptime] = await Promise.all([
-          loadMonitorViews(controller.signal),
+          loadMonitorViews(signal),
           // the count and uptime are extra: if they fail, the monitors still show
-          listIncidents('open', OPEN_COUNT_LIMIT, controller.signal).catch((err: unknown) => {
+          listIncidents('open', OPEN_COUNT_LIMIT, signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
           }),
-          listUptime(controller.signal).catch((err: unknown) => {
+          listUptime(signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
           }),
         ])
-        setViews(loaded)
+        if (signal.aborted) return
+        setViews((previous) => {
+          const shown = new Map(previous?.map((view) => [view.monitor.id, view]) ?? [])
+          return loaded.map((view) => {
+            const newer = (resultsRequestedAt.current.get(view.monitor.id) ?? -1) > startedAt
+            const current = shown.get(view.monitor.id)
+            return newer && current ? { monitor: view.monitor, results: current.results } : view
+          })
+        })
+        for (const view of loaded) {
+          if ((resultsRequestedAt.current.get(view.monitor.id) ?? -1) < startedAt) {
+            resultsRequestedAt.current.set(view.monitor.id, startedAt)
+          }
+        }
         setOpenIncidents(open === null ? null : open.length)
         setUptime(loadedUptime)
         setError(null)
       } catch (err) {
-        if (controller.signal.aborted || isAbortError(err)) return
+        if (signal.aborted || isAbortError(err)) return
         setError(err instanceof Error ? err.message : 'Something went wrong.')
       }
-      // The next load is only planned once this one has finished, so loads never overlap.
-      if (!controller.signal.aborted) {
-        timer = setTimeout(load, REFRESH_MS)
-      }
-    }
+    },
+    [attempt],
+  )
 
-    load()
+  // A new check result only changes that monitor's row, so only its results are fetched again.
+  // Results that arrive close together are fetched in one go, at most once per MIN_RELOAD_GAP_MS.
+  const dirty = useRef(new Set<number>())
+  const resultsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const unmounted = useRef(new AbortController())
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const waiting = dirty.current
+    unmounted.current = controller
     return () => {
       controller.abort()
-      clearTimeout(timer)
+      clearTimeout(resultsTimer.current)
+      resultsTimer.current = undefined
+      waiting.clear()
     }
-  }, [attempt])
+  }, [])
+
+  async function refreshResults() {
+    resultsTimer.current = undefined
+    const ids = [...dirty.current]
+    dirty.current.clear()
+    const signal = unmounted.current.signal
+    const requestedAt = performance.now()
+    for (const id of ids) resultsRequestedAt.current.set(id, requestedAt)
+    const fetched = await mapWithLimit(ids, MAX_PARALLEL_REQUESTS, async (id) => {
+      try {
+        return { id, results: await recentResults(id, signal) }
+      } catch {
+        return null // the next full load will try again
+      }
+    })
+    if (signal.aborted) return
+    const byId = new Map(fetched.filter((item) => item !== null).map((item) => [item.id, item.results]))
+    setViews((previous) =>
+      previous?.map((view) => {
+        const results = byId.get(view.monitor.id)
+        // a newer request for the same monitor may have answered first
+        return results && resultsRequestedAt.current.get(view.monitor.id) === requestedAt
+          ? { monitor: view.monitor, results }
+          : view
+      }) ?? null,
+    )
+  }
+
+  useLiveMessages((message) => {
+    switch (message.type) {
+      case 'check.result':
+        // a monitor that isn't listed yet comes with the full reload after monitor.changed
+        if (!views?.some((view) => view.monitor.id === message.monitorId)) return
+        dirty.current.add(message.monitorId)
+        if (resultsTimer.current === undefined) {
+          resultsTimer.current = setTimeout(() => void refreshResults(), MIN_RELOAD_GAP_MS)
+        }
+        return
+      case 'ready':
+      case 'monitor.changed':
+      case 'incident.changed':
+        reload()
+    }
+  })
 
   const uptimeById = new Map(uptime?.monitors.map((row) => [row.monitorId, row]) ?? [])
 

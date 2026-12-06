@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { isAbortError } from '../api/client.ts'
 import { INCIDENTS_PAGE_LIMIT, listIncidents, type Incident, type IncidentFilter } from '../api/incidents.ts'
 import { useAuth } from '../auth/context.ts'
+import { useLiveMessages } from '../live/context.ts'
+import { useRefreshLoop } from '../live/useRefreshLoop.ts'
 import { IncidentList } from '../incidents/IncidentList.tsx'
-import { REFRESH_MS } from './MonitorsPage.tsx'
 
 const FILTERS: { value: IncidentFilter; label: string }[] = [
   { value: 'open', label: 'Ongoing' },
@@ -20,29 +21,24 @@ export function IncidentsPage() {
   const [attempt, setAttempt] = useState(0)
 
   // Same refresh loop as the monitor list. Changing the filter or bumping `attempt` restarts it.
-  useEffect(() => {
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    async function load() {
+  const refresh = useRefreshLoop(
+    async (signal) => {
       try {
-        setIncidents(await listIncidents(filter, INCIDENTS_PAGE_LIMIT, controller.signal))
+        const loaded = await listIncidents(filter, INCIDENTS_PAGE_LIMIT, signal)
+        if (signal.aborted) return
+        setIncidents(loaded)
         setError(null)
       } catch (err) {
-        if (controller.signal.aborted || isAbortError(err)) return
+        if (signal.aborted || isAbortError(err)) return
         setError(err instanceof Error ? err.message : 'Something went wrong.')
       }
-      if (!controller.signal.aborted) {
-        timer = setTimeout(load, REFRESH_MS)
-      }
-    }
+    },
+    [filter, attempt],
+  )
 
-    load()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [filter, attempt])
+  useLiveMessages((message) => {
+    if (message.type === 'ready' || message.type === 'incident.changed') refresh()
+  })
 
   function choose(next: IncidentFilter) {
     if (next === filter) return
