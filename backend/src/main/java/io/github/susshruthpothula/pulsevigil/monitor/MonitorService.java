@@ -1,11 +1,14 @@
 package io.github.susshruthpothula.pulsevigil.monitor;
 
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent.MonitorChange;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,10 +18,13 @@ public class MonitorService {
 
     private final MonitorRepository repository;
     private final MaintenanceWindowRepository maintenance;
+    private final ApplicationEventPublisher events;
 
-    public MonitorService(MonitorRepository repository, MaintenanceWindowRepository maintenance) {
+    public MonitorService(MonitorRepository repository, MaintenanceWindowRepository maintenance,
+                          ApplicationEventPublisher events) {
         this.repository = repository;
         this.maintenance = maintenance;
+        this.events = events;
     }
 
     public List<MonitorResponse> list() {
@@ -43,8 +49,10 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
+        Monitor saved = repository.save(monitor);
+        live(saved.getId(), MonitorChange.CREATED);
         // a new monitor can't be in a maintenance window yet
-        return MonitorResponse.from(repository.save(monitor), false);
+        return MonitorResponse.from(saved, false);
     }
 
     @Transactional
@@ -58,12 +66,20 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
-        return withMaintenance(repository.saveAndFlush(monitor));
+        Monitor saved = repository.saveAndFlush(monitor);
+        live(id, MonitorChange.UPDATED);
+        return withMaintenance(saved);
     }
 
     @Transactional
     public void delete(long id) {
         repository.delete(find(id));
+        live(id, MonitorChange.DELETED);
+    }
+
+    // sent to dashboards only once this transaction commits (see LiveEventPublisher)
+    private void live(long id, MonitorChange change) {
+        events.publishEvent(new LiveEvent.MonitorChanged(id, change));
     }
 
     private MonitorResponse withMaintenance(Monitor monitor) {

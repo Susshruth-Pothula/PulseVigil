@@ -11,7 +11,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent.MonitorChange;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,13 +26,19 @@ class MonitorServiceTest {
     private MonitorRepository repository;
     private MaintenanceWindowRepository maintenance;
     private MonitorService service;
+    private final List<Object> published = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         repository = mock(MonitorRepository.class);
         maintenance = mock(MaintenanceWindowRepository.class);
-        service = new MonitorService(repository, maintenance);
-        when(repository.save(any(Monitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        service = new MonitorService(repository, maintenance, published::add);
+        // the database gives new monitors an id
+        when(repository.save(any(Monitor.class))).thenAnswer(invocation -> {
+            Monitor monitor = invocation.getArgument(0);
+            ReflectionTestUtils.setField(monitor, "id", 7L);
+            return monitor;
+        });
         when(repository.saveAndFlush(any(Monitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
@@ -91,6 +100,30 @@ class MonitorServiceTest {
         assertThat(service.get(2L).inMaintenance()).isTrue();
         assertThat(service.update(2L, new MonitorRequest("New", MonitorType.HTTP, "https://example.com", null, null,
                 null, null)).inMaintenance()).isTrue();
+    }
+
+    @Test
+    void changesArePublishedForDashboards() {
+        when(repository.findById(2L)).thenReturn(Optional.of(monitor(2L)));
+        MonitorRequest request = new MonitorRequest("New", MonitorType.HTTP, "https://example.com", null, null,
+                null, null);
+
+        service.create(request);
+        service.update(2L, request);
+        service.delete(2L);
+
+        assertThat(published).containsExactly(
+                new LiveEvent.MonitorChanged(7L, MonitorChange.CREATED),
+                new LiveEvent.MonitorChanged(2L, MonitorChange.UPDATED),
+                new LiveEvent.MonitorChanged(2L, MonitorChange.DELETED));
+    }
+
+    @Test
+    void nothingIsPublishedWhenTheMonitorIsMissing() {
+        when(repository.findById(42L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.delete(42L)).isInstanceOf(NotFoundException.class);
+        assertThat(published).isEmpty();
     }
 
     private static Monitor monitor(long id) {

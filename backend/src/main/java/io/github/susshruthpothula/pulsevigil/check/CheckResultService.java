@@ -1,11 +1,13 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -22,10 +24,13 @@ public class CheckResultService {
 
     private final CheckResultRepository results;
     private final MonitorRepository monitors;
+    private final ApplicationEventPublisher events;
 
-    public CheckResultService(CheckResultRepository results, MonitorRepository monitors) {
+    public CheckResultService(CheckResultRepository results, MonitorRepository monitors,
+                              ApplicationEventPublisher events) {
         this.results = results;
         this.monitors = monitors;
+        this.events = events;
     }
 
     public void record(CheckJob job, String region, Instant checkedAt, CheckOutcome outcome) {
@@ -41,6 +46,9 @@ public class CheckResultService {
             }
             throw e;
         }
+        // not in a transaction here: save() has committed already, so the live event goes out straight away
+        events.publishEvent(new LiveEvent.CheckResult(job.monitorId(), region, outcome.status(),
+                outcome.responseTimeMs(), result.getCheckedAt()));
     }
 
     @Transactional(readOnly = true)

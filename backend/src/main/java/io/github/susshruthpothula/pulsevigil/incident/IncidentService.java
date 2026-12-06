@@ -6,6 +6,8 @@ import io.github.susshruthpothula.pulsevigil.check.CheckResultRepository;
 import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
 import io.github.susshruthpothula.pulsevigil.common.ConflictException;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent.IncidentChange;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
@@ -25,6 +27,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,11 +65,13 @@ public class IncidentService {
     private final Duration flapCooldown;
     private final WebhookAlerts alerts;
     private final MaintenanceWindowRepository maintenance;
+    private final ApplicationEventPublisher events;
 
     public IncidentService(CheckResultRepository results, IncidentRepository incidents, OutageQuorum quorum,
                            CheckRegions regions, MonitorRepository monitors,
                            @Value("${pulsevigil.incidents.flap-cooldown}") Duration flapCooldown,
-                           WebhookAlerts alerts, MaintenanceWindowRepository maintenance) {
+                           WebhookAlerts alerts, MaintenanceWindowRepository maintenance,
+                           ApplicationEventPublisher events) {
         if (flapCooldown.isNegative()) {
             throw new IllegalStateException("pulsevigil.incidents.flap-cooldown can't be negative, was " + flapCooldown);
         }
@@ -78,6 +83,7 @@ public class IncidentService {
         this.flapCooldown = flapCooldown;
         this.alerts = alerts;
         this.maintenance = maintenance;
+        this.events = events;
     }
 
     @Transactional
@@ -112,6 +118,7 @@ public class IncidentService {
                         incident.getReopenCount());
                 // same transaction as the change, so the alert is saved together with it or not at all
                 alerts.incidentChanged(WebhookEvent.REOPENED, incident, monitor, now);
+                live(incident, IncidentChange.REOPENED);
                 return Change.REOPENED;
             }
             Incident incident = incidents.saveAndFlush(new Incident(monitor.getId(), now, decision.downRegions(),
@@ -119,6 +126,7 @@ public class IncidentService {
             log.info("Monitor {} is down in {} of {} regions, opened incident {}", monitor.getId(),
                     decision.downRegions(), regions.all().size(), incident.getId());
             alerts.incidentChanged(WebhookEvent.OPENED, incident, monitor, now);
+            live(incident, IncidentChange.OPENED);
             return Change.OPENED;
         }
         if (decision.verdict() == QuorumDecision.Verdict.UP && open.isPresent()) {
@@ -126,9 +134,15 @@ public class IncidentService {
             incidents.saveAndFlush(open.get());
             log.info("Monitor {} is back up, resolved incident {}", monitor.getId(), open.get().getId());
             alerts.incidentChanged(WebhookEvent.RESOLVED, open.get(), monitor, now);
+            live(open.get(), IncidentChange.RESOLVED);
             return Change.RESOLVED;
         }
         return Change.NONE;
+    }
+
+    // sent to dashboards only once this transaction commits (see LiveEventPublisher)
+    private void live(Incident incident, IncidentChange change) {
+        events.publishEvent(new LiveEvent.IncidentChanged(incident.getId(), incident.getMonitorId(), change));
     }
 
     // counted from when it was resolved, not when it started
@@ -156,6 +170,7 @@ public class IncidentService {
         if (incident.acknowledge(by, now)) {
             incidents.saveAndFlush(incident);
             log.info("Incident {} acknowledged by {}", id, by);
+            live(incident, IncidentChange.ACKNOWLEDGED);
         }
         return IncidentResponse.from(incident, monitorName(incident.getMonitorId()));
     }

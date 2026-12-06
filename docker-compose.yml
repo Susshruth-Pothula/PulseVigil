@@ -9,6 +9,8 @@ x-agent-env: &agent-env
   PULSEVIGIL_SCHEDULER_ENABLED: "false"
   PULSEVIGIL_INCIDENTS_ENABLED: "false"
   PULSEVIGIL_RETENTION_ENABLED: "false"
+  # agents publish their check results for dashboards but don't serve the live connection
+  PULSEVIGIL_LIVE_ENABLED: "false"
 
 x-agent: &agent
   build: ./backend

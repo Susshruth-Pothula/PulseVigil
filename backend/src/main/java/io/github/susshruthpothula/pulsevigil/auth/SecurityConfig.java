@@ -1,6 +1,7 @@
 package io.github.susshruthpothula.pulsevigil.auth;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import io.github.susshruthpothula.pulsevigil.live.LiveUpdatesConfig;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -59,6 +60,9 @@ public class SecurityConfig {
                         // health checks for Docker/Kubernetes, and /error so a real 404 or 400 isn't turned into a 401
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/auth/**").authenticated()
+                        // the live connection logs in with its first message, browsers can't send a token
+                        // when opening a WebSocket (see LiveUpdatesHandler)
+                        .requestMatchers(HttpMethod.GET, LiveUpdatesConfig.PATH).permitAll()
                         // checked before the GET rule below, otherwise viewers could list keys
                         .requestMatchers("/api/api-keys/**").access(adminLoggedInWithPassword())
                         // webhook URLs often have a token in them, so viewers can't read them either
@@ -90,7 +94,7 @@ public class SecurityConfig {
     }
 
     // "roles": ["ADMIN"] -> ROLE_ADMIN. Values that aren't a known role are ignored.
-    static Collection<GrantedAuthority> rolesToAuthorities(Jwt jwt) {
+    public static Collection<GrantedAuthority> rolesToAuthorities(Jwt jwt) {
         List<String> roles = jwt.getClaimAsStringList(TokenService.ROLES_CLAIM);
         if (roles == null) {
             return List.of();

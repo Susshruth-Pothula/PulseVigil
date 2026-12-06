@@ -54,6 +54,19 @@ pulsevigil:
     # at least 3 and 4 days: longer than the rollups look back when they refresh (see V14)
     raw: 7d
     hourly: 90d
+  live:
+    # dashboards connect to /ws/updates for live events, off in the agents (they only publish)
+    enabled: true
+    # every instance publishes here and the ones with live updates on pass the events on
+    channel: pulsevigil:events
+    # other sites allowed to open the live connection (comma-separated, no wildcards).
+    # Empty means only the page's own origin.
+    allowed-origins: ${LIVE_ALLOWED_ORIGINS:}
+    # the first message has to log in within this time
+    auth-timeout: 5s
+    # a dashboard with more than this many bytes waiting, or one send stuck this long, gets disconnected
+    send-buffer-limit: 65536
+    send-time-limit: 5s
   slo:
     # percent of checks that should be up, over a rolling window of this length (at most as long as hourly rollups)
     target: 99.9

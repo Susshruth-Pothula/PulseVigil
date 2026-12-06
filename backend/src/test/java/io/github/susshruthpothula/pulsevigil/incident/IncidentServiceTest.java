@@ -17,6 +17,8 @@ import io.github.susshruthpothula.pulsevigil.common.ConflictException;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.Change;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.StatusFilter;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent;
+import io.github.susshruthpothula.pulsevigil.live.LiveEvent.IncidentChange;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindow;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
@@ -258,7 +260,7 @@ class IncidentServiceTest {
     void zeroCooldownNeverReopens(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                   @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts(), maintenance);
+                noAlerts(), maintenance, event -> { });
         Instant resolvedAt = outageThenRecovery();
         Instant downAgain = resolvedAt.plusSeconds(60);
         bothDown(downAgain, "Connection refused");
@@ -272,7 +274,7 @@ class IncidentServiceTest {
                                                                     @Autowired OutageQuorum quorum,
                                                                     @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts(), maintenance);
+                noAlerts(), maintenance, event -> { });
         resolvedAheadOfOurClock();
         bothDown(NOW, "Connection refused");
 
@@ -307,7 +309,7 @@ class IncidentServiceTest {
     void negativeCooldownStopsStartup(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                       @Autowired CheckRegions regions) {
         assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1),
-                noAlerts(), maintenance))
+                noAlerts(), maintenance, event -> { }))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -470,7 +472,7 @@ class IncidentServiceTest {
                                                                        @Autowired CheckRegions regions) {
         WebhookAlerts alerts = noAlerts();
         IncidentService withAlerts = new IncidentService(results, repo, quorum, regions, monitors,
-                Duration.ofMinutes(5), alerts, maintenance);
+                Duration.ofMinutes(5), alerts, maintenance, event -> { });
         incidents.save(new Incident(monitor.getId(), NOW.minusSeconds(600), 2, 2, "Connection refused"));
         maintenanceAround(NOW);
         bothUp(NOW);
@@ -491,6 +493,35 @@ class IncidentServiceTest {
     }
 
     // DOWN at NOW, UP five minutes later. Returns when it was resolved.
+    // dashboards hear about every real change, NONE and repeated acknowledgements send nothing
+    @Test
+    void incidentChangesArePublishedForDashboards(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
+                                                  @Autowired CheckRegions regions) {
+        List<Object> published = new ArrayList<>();
+        IncidentService recording = new IncidentService(results, repo, quorum, regions, monitors,
+                Duration.ofMinutes(5), noAlerts(), maintenance, published::add);
+
+        bothDown(NOW, "Connection refused");
+        assertThat(recording.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
+        assertThat(recording.evaluate(monitor, NOW.plusSeconds(5))).isEqualTo(Change.NONE);
+        long id = openIncident().getId();
+        recording.acknowledge(id, "admin", NOW.plusSeconds(10));
+        recording.acknowledge(id, "admin", NOW.plusSeconds(11));
+        Instant up = NOW.plusSeconds(60);
+        bothUp(up);
+        assertThat(recording.evaluate(monitor, up)).isEqualTo(Change.RESOLVED);
+        Instant downAgain = up.plusSeconds(60);
+        bothDown(downAgain, "Connection refused");
+        assertThat(recording.evaluate(monitor, downAgain)).isEqualTo(Change.REOPENED);
+
+        long monitorId = monitor.getId();
+        assertThat(published).containsExactly(
+                new LiveEvent.IncidentChanged(id, monitorId, IncidentChange.OPENED),
+                new LiveEvent.IncidentChanged(id, monitorId, IncidentChange.ACKNOWLEDGED),
+                new LiveEvent.IncidentChanged(id, monitorId, IncidentChange.RESOLVED),
+                new LiveEvent.IncidentChanged(id, monitorId, IncidentChange.REOPENED));
+    }
+
     private Instant outageThenRecovery() {
         bothDown(NOW, "Timed out after 5000 ms");
         assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
