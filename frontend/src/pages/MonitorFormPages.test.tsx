@@ -19,6 +19,7 @@ const saved: Monitor = {
   enabled: true,
   createdAt: '2026-11-28T10:00:00Z',
   updatedAt: '2026-11-28T10:00:00Z',
+  onStatusPage: false,
   inMaintenance: false,
 }
 
@@ -65,6 +66,7 @@ describe('creating a monitor', () => {
       timeoutMs: 5000,
       expectedStatus: 204,
       enabled: true,
+      onStatusPage: false,
     })
   })
 
@@ -188,6 +190,7 @@ describe('editing a monitor', () => {
       timeoutMs: 3000,
       expectedStatus: 200,
       enabled: false,
+      onStatusPage: false,
     })
   })
 
@@ -240,5 +243,48 @@ describe('roles', () => {
     expect(await screen.findByText('No monitors yet')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Monitors' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'New monitor' })).not.toBeInTheDocument()
+  })
+})
+
+describe('the public status page checkbox', () => {
+  it('starts unticked, explains what becomes public and sends the choice', async () => {
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(admin),
+      'POST /api/monitors': () => Response.json({ ...saved, id: 8, onStatusPage: true }, { status: 201 }),
+      'GET /api/monitors': () => Response.json([]),
+    })
+    renderAt('/monitors/new')
+    await screen.findByRole('heading', { name: 'New monitor' })
+
+    const box = screen.getByRole('checkbox', { name: 'Show on the public status page' })
+    expect(box).not.toBeChecked()
+    expect(box).toHaveAccessibleDescription(
+      'Its name, status, uptime, incident times and the titles and times of its maintenance windows become public.',
+    )
+
+    type('Name', 'Shop')
+    type('Target', 'https://shop.example.com')
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Create monitor' }))
+
+    await screen.findByRole('heading', { name: 'Monitors' })
+    expect(sentBody(fetchMock, 'POST /api/monitors')).toMatchObject({ onStatusPage: true })
+  })
+
+  it('keeps a public monitor public when it is edited', async () => {
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(admin),
+      'GET /api/monitors/7': () => Response.json({ ...saved, onStatusPage: true }),
+      'PUT /api/monitors/7': () => Response.json({ ...saved, onStatusPage: true }),
+      'GET /api/monitors': () => Response.json([]),
+    })
+    renderAt('/monitors/7/edit')
+
+    expect(await screen.findByRole('checkbox', { name: 'Show on the public status page' })).toBeChecked()
+    type('Name', 'Shop front')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await screen.findByRole('heading', { name: 'Monitors' })
+    expect(sentBody(fetchMock, 'PUT /api/monitors/7')).toMatchObject({ name: 'Shop front', onStatusPage: true })
   })
 })

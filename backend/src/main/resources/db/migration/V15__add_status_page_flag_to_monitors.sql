@@ -1,0 +1,1 @@
+ALTER TABLE monitors ADD COLUMN on_status_page BOOLEAN NOT NULL DEFAULT false;

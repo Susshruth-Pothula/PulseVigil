@@ -32,24 +32,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Opens an incident when the regions agree a monitor is down, and resolves it when they agree it's back up.
- * When they don't agree either way (UNKNOWN), nothing changes, so one region on its own can't open,
- * reopen or close an incident.
- *
- * <p>Flap cooldown: if the monitor goes down again within {@code flap-cooldown} after its last incident
- * was resolved, that incident is reopened instead of opening a new one. One unstable outage stays one incident.
- *
- * <p>Maintenance: while a monitor is in an active maintenance window, nothing opens or reopens for it. An incident
- * that's already open still resolves, good news isn't held back. If it's still down when the window ends, an
- * incident opens on the next round.
- */
 @Service
 public class IncidentService {
 
     private static final Logger log = LoggerFactory.getLogger(IncidentService.class);
 
-    // SUPPRESSED: it would have opened or reopened, but the monitor is under maintenance
     public enum Change { OPENED, REOPENED, RESOLVED, SUPPRESSED, NONE }
 
     public enum StatusFilter { OPEN, RESOLVED, ALL }
@@ -96,11 +83,8 @@ public class IncidentService {
         QuorumDecision decision = quorum.decide(votes, regions.all(), now, window);
         Optional<Incident> open = incidents.findByMonitorIdAndResolvedAtIsNull(monitor.getId());
 
-        // saveAndFlush everywhere below, so a clash (unique index or version) fails here, not later on commit
         if (decision.verdict() == QuorumDecision.Verdict.DOWN && open.isEmpty()) {
-            // before the cooldown check, so a reopen is held back too
             if (maintenance.isUnderMaintenance(monitor.getId(), now)) {
-                // debug: it would say this every round for the whole window
                 log.debug("Monitor {} is down in {} of {} regions, but under maintenance", monitor.getId(),
                         decision.downRegions(), regions.all().size());
                 return Change.SUPPRESSED;
@@ -109,14 +93,12 @@ public class IncidentService {
                     .filter(latest -> withinCooldown(latest, now));
             if (flapping.isPresent()) {
                 Incident incident = flapping.get();
-                // with several instances the other one's clock may be a little ahead, never reopen before resolved_at
                 Instant at = now.isBefore(incident.getResolvedAt()) ? incident.getResolvedAt() : now;
                 incident.reopen(at, decision.downRegions(), decision.requiredRegions(), latestError(recent));
                 incidents.saveAndFlush(incident);
                 log.info("Monitor {} is down again in {} of {} regions, reopened incident {} ({} times now)",
                         monitor.getId(), decision.downRegions(), regions.all().size(), incident.getId(),
                         incident.getReopenCount());
-                // same transaction as the change, so the alert is saved together with it or not at all
                 alerts.incidentChanged(WebhookEvent.REOPENED, incident, monitor, now);
                 live(incident, IncidentChange.REOPENED);
                 return Change.REOPENED;
@@ -140,26 +122,17 @@ public class IncidentService {
         return Change.NONE;
     }
 
-    // sent to dashboards only once this transaction commits (see LiveEventPublisher)
     private void live(Incident incident, IncidentChange change) {
         events.publishEvent(new LiveEvent.IncidentChanged(incident.getId(), incident.getMonitorId(), change));
     }
 
-    // counted from when it was resolved, not when it started
     private boolean withinCooldown(Incident latest, Instant now) {
-        // 0 means off. Checked first: if another instance's clock is ahead, resolved_at can be after our
-        // now, and the time comparison alone would still say "within".
         if (flapCooldown.isZero()) {
             return false;
         }
         return !latest.isOpen() && now.isBefore(latest.getResolvedAt().plus(flapCooldown));
     }
 
-    /**
-     * Acknowledges an open incident. Acknowledging again keeps the first acknowledgement.
-     * A resolved incident can't be acknowledged (409). If the detector changed the incident at the same
-     * moment, the version check fails and the caller gets a 409 too.
-     */
     @Transactional
     public IncidentResponse acknowledge(long id, String by, Instant now) {
         Incident incident = incidents.findById(id)
@@ -202,20 +175,10 @@ public class IncidentService {
         return monitors.findById(monitorId).map(Monitor::getName).orElse(null);
     }
 
-    /**
-     * How far back results still count. A region's newest result can be almost one interval old plus the
-     * time the check took, so two intervals plus the timeout always holds each region's latest result,
-     * with room for one slow or late check.
-     */
-    static Duration windowFor(Monitor monitor) {
+    public static Duration windowFor(Monitor monitor) {
         return Duration.ofSeconds(2L * monitor.getIntervalSeconds()).plusMillis(monitor.getTimeoutMs());
     }
 
-    /**
-     * Why it's down: the newest error among the regions that are down right now. Like the quorum, each
-     * configured region only counts with its latest result, so a region that failed once and then
-     * recovered can't be blamed.
-     */
     private String latestError(List<CheckResult> recent) {
         Comparator<CheckResult> byTime = Comparator.comparing(CheckResult::getCheckedAt);
         Map<String, CheckResult> latestPerRegion = recent.stream()

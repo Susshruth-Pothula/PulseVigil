@@ -32,7 +32,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-// Uses real signed tokens, so the roles claim goes through the same converter as in the app.
 @WebMvcTest(MonitorController.class)
 @Import({SecurityConfig.class, TokenService.class})
 class MonitorControllerSecurityTest {
@@ -53,12 +52,11 @@ class MonitorControllerSecurityTest {
     @MockitoBean
     private MonitorService service;
 
-    // SecurityConfig needs it for the API key filter; these requests use JWTs
     @MockitoBean
     private ApiKeyService apiKeys;
 
     private final MonitorResponse example = new MonitorResponse(1L, "Example", MonitorType.HTTP,
-            "https://example.com", 60, 5000, null, true, Instant.now(), Instant.now(), false);
+            "https://example.com", 60, 5000, null, true, false, Instant.now(), Instant.now(), false);
 
     @Test
     void noTokenIs401ForReadsAndWrites() throws Exception {
@@ -122,7 +120,6 @@ class MonitorControllerSecurityTest {
         return "Bearer " + tokens.issue("someone", role).value();
     }
 
-    // a validly signed token with whatever roles claim the test wants (or none)
     private String signedToken(List<String> roles) {
         Instant now = Instant.now();
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()

@@ -13,7 +13,8 @@ public record MonitorRequest(
         @Min(30) @Max(86400) Integer intervalSeconds,
         @Min(100) @Max(60000) Integer timeoutMs,
         @Min(100) @Max(599) Integer expectedStatus,
-        Boolean enabled
+        Boolean enabled,
+        Boolean onStatusPage
 ) {
     static final int DEFAULT_INTERVAL_SECONDS = 60;
     static final int DEFAULT_TIMEOUT_MS = 5000;

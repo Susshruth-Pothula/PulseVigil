@@ -1,6 +1,5 @@
 import { RECENT_CHECKS, type CheckResult } from '../api/monitors.ts'
 
-// One bar per recent check, oldest on the left. Empty slots fill up as checks come in.
 export function HeartbeatBars({ results }: { results: CheckResult[] | null }) {
   const checks = results ? [...results].slice(0, RECENT_CHECKS).reverse() : []
   const empty = RECENT_CHECKS - checks.length

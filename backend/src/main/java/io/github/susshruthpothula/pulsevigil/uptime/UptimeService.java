@@ -6,6 +6,7 @@ import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.retention.DataRetention;
 import io.github.susshruthpothula.pulsevigil.uptime.UptimeResponses.AllMonitors;
+import io.github.susshruthpothula.pulsevigil.uptime.UptimeResponses.DayUptime;
 import io.github.susshruthpothula.pulsevigil.uptime.UptimeResponses.MaintenanceExclusion;
 import io.github.susshruthpothula.pulsevigil.uptime.UptimeResponses.MonitorRow;
 import io.github.susshruthpothula.pulsevigil.uptime.UptimeResponses.MonitorUptime;
@@ -18,9 +19,12 @@ import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,23 +33,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/**
- * Uptime is the share of checks that were UP, from all regions together. One region failing on its own lowers it,
- * even when no incident opens. Checks inside a maintenance window don't count.
- *
- * <p>Raw results are complete for the time they're kept (7 days by default), so that part of a window is read from
- * them and maintenance is left out exactly. Anything older comes from the hourly rollups: there every hour that
- * overlaps a maintenance window is left out whole, and the oldest hour counts whole even if the window starts in
- * the middle of it. The point where one switches to the other is rounded down to a full hour, so the two never
- * overlap.
- */
 @Service
 public class UptimeService {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal SECONDS_PER_MINUTE = BigDecimal.valueOf(60);
 
-    // The monitor filter is optional, the column names are fixed here. Nothing from a request goes into the SQL.
     private static final String RAW_SQL = """
             SELECT %s AS key, count(*) AS checks, count(*) FILTER (WHERE r.status = 'UP') AS up_checks
             FROM check_results r
@@ -66,6 +59,17 @@ public class UptimeService {
             GROUP BY h.monitor_id
             """;
 
+    private static final String DAILY_SQL = """
+            SELECT h.monitor_id AS monitor_id, CAST(h.bucket AT TIME ZONE 'UTC' AS date) AS day,
+                   sum(h.checks) AS checks, sum(h.up_checks) AS up_checks
+            FROM check_results_hourly h
+            WHERE h.bucket >= ? AND h.bucket < ? AND h.monitor_id IN (%s)
+              AND NOT EXISTS (SELECT 1 FROM maintenance_window_monitors mm
+                              JOIN maintenance_windows mw ON mw.id = mm.window_id
+                              WHERE mm.monitor_id = h.monitor_id AND %s)
+            GROUP BY h.monitor_id, day
+            """;
+
     private static final String WINDOWS_SQL = """
             SELECT mw.starts_at, mw.ends_at FROM maintenance_windows mw
             JOIN maintenance_window_monitors mm ON mm.window_id = mw.id
@@ -80,14 +84,12 @@ public class UptimeService {
             return new Counts(checks + other.checks, upChecks + other.upChecks);
         }
 
-        /** Percent to 3 decimals, rounded down: 100.000 only when every check was up. */
         BigDecimal percent() {
             return checks == 0 ? null : BigDecimal.valueOf(upChecks).multiply(HUNDRED)
                     .divide(BigDecimal.valueOf(checks), 3, RoundingMode.DOWN);
         }
     }
 
-    /** A window split in two: [hourlyFrom, rawFrom) from hourly rollups (none if hourlyFrom is null), the rest raw. */
     record Range(Instant from, Instant to, Instant hourlyFrom, Instant rawFrom) {
         MaintenanceExclusion exclusion() {
             return hourlyFrom == null ? MaintenanceExclusion.EXACT : MaintenanceExclusion.HOURLY_BEFORE_EXACT_FROM;
@@ -129,7 +131,6 @@ public class UptimeService {
             windows.add(new WindowUptime(window.label(), range.from(), range.to(), counts.percent(), counts.checks(),
                     counts.upChecks(), range.exclusion(), range.rawFrom()));
         }
-        // 24 hours is always within the raw results
         Range day = range(UptimeWindow.DAY.length(), now);
         List<RegionUptime> regions = new ArrayList<>();
         new TreeMap<>(raw(day.from(), day.to(), "r.region", monitorId)).forEach((region, counts) ->
@@ -137,7 +138,6 @@ public class UptimeService {
         return new MonitorUptime(monitorId, windows, regions, slo(monitorId, now));
     }
 
-    /** Every monitor, with two queries for all of them together. Rollups of deleted monitors are left out. */
     public AllMonitors forAll(UptimeWindow window, Instant now) {
         Range range = range(window.length(), now);
         Map<Long, Counts> counts = countsByMonitor(range, null);
@@ -148,6 +148,35 @@ public class UptimeService {
                     found.upChecks()));
         }
         return new AllMonitors(window.label(), range.from(), range.to(), range.exclusion(), range.rawFrom(), rows);
+    }
+
+    public Map<Long, List<DayUptime>> daily(List<Long> monitorIds, LocalDate firstDay, Instant now) {
+        Map<Long, List<DayUptime>> result = new HashMap<>();
+        if (monitorIds.isEmpty()) {
+            return result;
+        }
+        String placeholders = String.join(", ", Collections.nCopies(monitorIds.size(), "?"));
+        String sql = DAILY_SQL.formatted(placeholders, MaintenanceWindowRepository.OVERLAPS_HOUR_SQL);
+        List<Object> args = new ArrayList<>();
+        args.add(Timestamp.from(firstDay.atStartOfDay(ZoneOffset.UTC).toInstant()));
+        args.add(Timestamp.from(now));
+        args.addAll(monitorIds);
+        Map<Long, Map<LocalDate, Counts>> found = new HashMap<>();
+        jdbc.query(sql, rs -> {
+            found.computeIfAbsent(rs.getLong("monitor_id"), id -> new HashMap<>())
+                    .put(rs.getObject("day", LocalDate.class),
+                            new Counts(rs.getLong("checks"), rs.getLong("up_checks")));
+        }, args.toArray());
+        LocalDate lastDay = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        for (Long id : monitorIds) {
+            Map<LocalDate, Counts> days = found.getOrDefault(id, Map.of());
+            List<DayUptime> list = new ArrayList<>();
+            for (LocalDate day = firstDay; !day.isAfter(lastDay); day = day.plusDays(1)) {
+                list.add(new DayUptime(day, days.getOrDefault(day, Counts.NONE).percent()));
+            }
+            result.put(id, list);
+        }
+        return result;
     }
 
     Range range(Duration length, Instant now) {
@@ -173,7 +202,6 @@ public class UptimeService {
         }
         BigDecimal down = BigDecimal.valueOf(counts.checks() - counts.upChecks())
                 .divide(BigDecimal.valueOf(counts.checks()), MathContext.DECIMAL64);
-        // exact, not from the rounded percentage
         boolean met = BigDecimal.valueOf(counts.upChecks()).multiply(HUNDRED)
                 .compareTo(target.multiply(BigDecimal.valueOf(counts.checks()))) >= 0;
         BigDecimal remaining = BigDecimal.ONE.subtract(down.divide(budget, MathContext.DECIMAL64))
@@ -182,11 +210,6 @@ public class UptimeService {
         return new Slo(target, window, counts.percent(), met, remaining, allowed, used);
     }
 
-    /**
-     * Maintenance time inside the range, by the same rules as the counts: exact in the raw part, whole overlapping
-     * hours in the hourly part (only the bit of the oldest hour that's inside the range). Overlapping windows
-     * count once.
-     */
     private Duration maintenanceTime(long monitorId, Range range) {
         Instant start = range.hourlyFrom() != null ? range.hourlyFrom() : range.from();
         List<Instant[]> windows = jdbc.query(WINDOWS_SQL,
@@ -237,7 +260,6 @@ public class UptimeService {
         return end == null ? total : total.plus(Duration.between(start, end));
     }
 
-    /** Hourly part plus raw part, per monitor. {@code monitorId} null means all monitors. */
     private Map<Long, Counts> countsByMonitor(Range range, Long monitorId) {
         Map<Long, Counts> total = new HashMap<>();
         if (range.hourlyFrom() != null) {

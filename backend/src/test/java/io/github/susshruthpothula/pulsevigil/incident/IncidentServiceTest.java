@@ -58,7 +58,6 @@ class IncidentServiceTest {
     @Autowired
     private MaintenanceWindowRepository maintenance;
 
-    // 60 s interval and 5 s timeout, so results from the last 125 s count
     private Monitor monitor;
     private final List<Long> windows = new ArrayList<>();
     private final List<Long> otherMonitors = new ArrayList<>();
@@ -72,7 +71,6 @@ class IncidentServiceTest {
     void tearDown() {
         maintenance.deleteAllById(windows);
         otherMonitors.forEach(monitors::deleteById);
-        // results and incidents go with the monitor through ON DELETE CASCADE
         monitors.deleteById(monitor.getId());
     }
 
@@ -135,7 +133,6 @@ class IncidentServiceTest {
         });
     }
 
-    // e.g. two agents are down: we can't say it recovered, so the incident stays open
     @Test
     void unknownLeavesAnOpenIncidentOpen() {
         incidents.save(new Incident(monitor.getId(), NOW.minusSeconds(600), 2, 2, null));
@@ -191,8 +188,6 @@ class IncidentServiceTest {
         assertThat(IncidentService.windowFor(slow)).isEqualTo(Duration.ofSeconds(610));
         assertThat(IncidentService.windowFor(monitor)).isEqualTo(Duration.ofSeconds(125));
     }
-
-    // --- flap cooldown (5 minutes in application.yml)
 
     @Test
     void downAgainWithinTheCooldownReopensTheSameIncident() {
@@ -268,7 +263,6 @@ class IncidentServiceTest {
         assertThat(noCooldown.evaluate(monitor, downAgain)).isEqualTo(Change.OPENED);
     }
 
-    // another instance with a clock 3 s ahead resolved it, so resolved_at is after our now
     @Test
     void zeroCooldownDoesntReopenEvenIfResolvedAtIsAheadOfOurClock(@Autowired IncidentRepository repo,
                                                                     @Autowired OutageQuorum quorum,
@@ -288,7 +282,6 @@ class IncidentServiceTest {
         bothDown(NOW, "Connection refused");
 
         assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.REOPENED);
-        // never before resolved_at, even though our clock is behind
         assertThat(openIncident().getLastReopenedAt()).isEqualTo(resolved.getResolvedAt());
     }
 
@@ -301,7 +294,6 @@ class IncidentServiceTest {
 
         assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);
 
-        // the newest error of a region that's still down, not eu-test's older failure
         assertThat(openIncident().getCause()).isEqualTo("Connection refused");
     }
 
@@ -327,8 +319,6 @@ class IncidentServiceTest {
         assertThat(service.evaluate(monitor, downAgain)).isEqualTo(Change.REOPENED);
         assertThat(openIncident().getAcknowledgedBy()).isEqualTo("admin");
     }
-
-    // --- acknowledge
 
     @Test
     void acknowledgeAnOpenIncident() {
@@ -368,8 +358,6 @@ class IncidentServiceTest {
         assertThatThrownBy(() -> service.acknowledge(Long.MAX_VALUE, "admin", NOW))
                 .isInstanceOf(NotFoundException.class);
     }
-
-    // --- listing
 
     @Test
     void listFiltersByStatusAndNamesTheMonitor() {
@@ -418,7 +406,6 @@ class IncidentServiceTest {
         bothDown(NOW, "Connection refused");
         assertThat(service.evaluate(monitor, NOW)).isEqualTo(Change.SUPPRESSED);
 
-        // still down when the window ends: the incident opens then
         bothDown(end, "Connection refused");
         assertThat(service.evaluate(monitor, end)).isEqualTo(Change.OPENED);
         assertThat(openIncident().getStartedAt()).isEqualTo(end);
@@ -450,7 +437,6 @@ class IncidentServiceTest {
             assertThat(incident.getReopenCount()).isZero();
         });
 
-        // still down after the window and still within the cooldown, so the same incident comes back
         bothDown(windowEnd, "Connection refused");
         assertThat(service.evaluate(monitor, windowEnd)).isEqualTo(Change.REOPENED);
         assertThat(allIncidents()).singleElement().extracting(Incident::getReopenCount).isEqualTo(1);
@@ -492,8 +478,6 @@ class IncidentServiceTest {
         window(at.minusSeconds(600), at.plusSeconds(600));
     }
 
-    // DOWN at NOW, UP five minutes later. Returns when it was resolved.
-    // dashboards hear about every real change, NONE and repeated acknowledgements send nothing
     @Test
     void incidentChangesArePublishedForDashboards(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                                   @Autowired CheckRegions regions) {
@@ -565,8 +549,6 @@ class IncidentServiceTest {
         return incidents.findByMonitorIdOrderByStartedAtDescIdDesc(monitor.getId(), PageRequest.of(0, 10));
     }
 
-    // services built by hand here aren't Spring proxies, so there's no transaction for the real alerts to join.
-    // Webhook alerts have their own tests in the webhook package.
     private static WebhookAlerts noAlerts() {
         return mock(WebhookAlerts.class);
     }

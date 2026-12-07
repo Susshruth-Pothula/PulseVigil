@@ -18,7 +18,7 @@ type Props = {
   onCancel: () => void
 }
 
-const FIELDS = new Set<string>(['name', 'type', 'target', 'intervalSeconds', 'timeoutMs', 'expectedStatus', 'enabled'])
+const FIELDS = new Set<string>(['name', 'type', 'target', 'intervalSeconds', 'timeoutMs', 'expectedStatus', 'enabled', 'onStatusPage'])
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) return "You don't have permission to change monitors."
@@ -27,8 +27,6 @@ function messageFor(error: unknown): string {
 
 type ControlProps = { id: string; 'aria-describedby'?: string; 'aria-invalid': boolean }
 
-// Label, control, hint and error. The label holds only the field name; the hint and error
-// are linked with aria-describedby so screen readers read them after it.
 function Field(props: { label: string; hint?: string; error?: string; children: (control: ControlProps) => ReactNode }) {
   const id = useId()
   const hintId = `${id}-hint`
@@ -53,9 +51,9 @@ function Field(props: { label: string; hint?: string; error?: string; children: 
   )
 }
 
-// Shared by the create and edit pages.
 export function MonitorForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
   const [values, setValues] = useState<FormValues>(initial)
+  const publicHintId = useId()
   const [errors, setErrors] = useState<FormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -176,6 +174,22 @@ export function MonitorForm({ initial, submitLabel, onSubmit, onCancel }: Props)
         <input type="checkbox" name="enabled" checked={values.enabled} onChange={(e) => set('enabled', e.target.checked)} />
         <span>Active (untick to pause checks)</span>
       </label>
+
+      <div className="checkbox-field with-hint">
+        <label>
+          <input
+            type="checkbox"
+            name="onStatusPage"
+            checked={values.onStatusPage}
+            aria-describedby={`${publicHintId}`}
+            onChange={(e) => set('onStatusPage', e.target.checked)}
+          />
+          <span>Show on the public status page</span>
+        </label>
+        <span id={publicHintId} className="field-hint">
+          Its name, status, uptime, incident times and the titles and times of its maintenance windows become public.
+        </span>
+      </div>
 
       <div className="form-actions">
         <button type="submit" className="button primary" disabled={saving}>

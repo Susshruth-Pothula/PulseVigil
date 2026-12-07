@@ -42,7 +42,6 @@ class IncidentControllerTest {
     @MockitoBean
     private IncidentService service;
 
-    // SecurityConfig needs it for the API key filter; these requests use JWTs
     @MockitoBean
     private ApiKeyService apiKeys;
 

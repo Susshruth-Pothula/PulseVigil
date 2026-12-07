@@ -1,4 +1,3 @@
-// e.g. "under a minute", "12 min", "3 h 5 min", "2 d 4 h"
 export function formatDuration(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000)
   if (minutes < 1) return 'under a minute'
@@ -13,7 +12,6 @@ export function formatTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-// How long it was (or has been) down. An open incident is measured up to now.
 export function incidentDuration(startedAt: string, resolvedAt: string | null, now = Date.now()): string {
   const end = resolvedAt === null ? now : Date.parse(resolvedAt)
   return formatDuration(end - Date.parse(startedAt))

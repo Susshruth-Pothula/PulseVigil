@@ -460,7 +460,7 @@ class LiveUpdatesTest {
     }
 
     private static MonitorRequest request(String name) {
-        return new MonitorRequest(name, MonitorType.HTTP, "https://example.com", 60, 5000, null, false);
+        return new MonitorRequest(name, MonitorType.HTTP, "https://example.com", 60, 5000, null, false, null);
     }
 
     private static Predicate<String> monitorEvent(long id) {

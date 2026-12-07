@@ -28,7 +28,6 @@ public class MonitorService {
     }
 
     public List<MonitorResponse> list() {
-        // one query for all monitors, not one per monitor
         Set<Long> inMaintenance = new HashSet<>(maintenance.findMonitorIdsUnderMaintenance(Instant.now()));
         return repository.findAllByOrderByIdAsc().stream()
                 .map(monitor -> MonitorResponse.from(monitor, inMaintenance.contains(monitor.getId())))
@@ -49,9 +48,9 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
+        monitor.showOnStatusPage(Boolean.TRUE.equals(request.onStatusPage()));
         Monitor saved = repository.save(monitor);
         live(saved.getId(), MonitorChange.CREATED);
-        // a new monitor can't be in a maintenance window yet
         return MonitorResponse.from(saved, false);
     }
 
@@ -66,6 +65,9 @@ public class MonitorService {
                 request.timeoutOrDefault(),
                 request.expectedStatus(),
                 request.enabledOrDefault());
+        if (request.onStatusPage() != null) {
+            monitor.showOnStatusPage(request.onStatusPage());
+        }
         Monitor saved = repository.saveAndFlush(monitor);
         live(id, MonitorChange.UPDATED);
         return withMaintenance(saved);
@@ -77,7 +79,6 @@ public class MonitorService {
         live(id, MonitorChange.DELETED);
     }
 
-    // sent to dashboards only once this transaction commits (see LiveEventPublisher)
     private void live(long id, MonitorChange change) {
         events.publishEvent(new LiveEvent.MonitorChanged(id, change));
     }

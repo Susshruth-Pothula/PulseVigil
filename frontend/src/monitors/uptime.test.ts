@@ -13,7 +13,6 @@ describe('formatUptime', () => {
     expect(formatUptime(0)).toBe('0%')
   })
 
-  // JSON 99.999 must never become 100%: a check failed
   it('never rounds', () => {
     expect(formatUptime(JSON.parse('99.999'))).toBe('99.999%')
     expect(formatUptime(JSON.parse('99.950'))).toBe('99.95%')
@@ -23,7 +22,6 @@ describe('formatUptime', () => {
 
 describe('overallUptime', () => {
   it('counts every check once, not an average of the monitors', () => {
-    // 100% of 1 check and 50% of 1000 checks: 501 of 1001, not the 75% an average would give
     expect(overallUptime([row(1, 1), row(1000, 500)])).toBe(50.049)
   })
 
@@ -38,14 +36,12 @@ describe('overallUptime', () => {
     expect(overallUptime([row(0, 0), row(0, 0)])).toBeNull()
   })
 
-  // the expected value worked out with whole numbers only, written as text the way the backend sends it
   function exact(checks: bigint, upChecks: bigint): string {
     const thousandths = (upChecks * 100_000n) / checks
     return `${thousandths / 1000n}.${String(thousandths % 1000n).padStart(3, '0')}`
   }
 
   it('matches whole-number arithmetic exactly, also for very large counts', () => {
-    // 90 days of 100 monitors checked every minute from 3 regions is about 39 million checks
     const counts = [1, 2, 3, 7, 999, 1000, 1001, 999_999, 1_000_000, 38_880_000, 2 ** 40, Number.MAX_SAFE_INTEGER]
     for (const checks of counts) {
       const ups = [0, 1, checks - 1, checks, Math.floor(checks / 3), Math.floor(checks * 0.999)]
@@ -59,7 +55,6 @@ describe('overallUptime', () => {
 
   it("adds up counts beyond JavaScript's safe whole numbers without losing any", () => {
     const big = Number.MAX_SAFE_INTEGER
-    // together 2 * MAX_SAFE_INTEGER checks, one of them down
     expect(overallUptime([row(big, big), row(big, big - 1)])).toBe(Number(exact(2n * BigInt(big), 2n * BigInt(big) - 1n)))
   })
 

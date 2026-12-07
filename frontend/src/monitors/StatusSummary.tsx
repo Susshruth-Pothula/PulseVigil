@@ -6,9 +6,7 @@ const ORDER: MonitorStatus[] = ['down', 'up', 'paused', 'pending', 'unknown']
 
 type Props = {
   counts: StatusCounts
-  // null when they couldn't be loaded; the monitor counts still show
   openIncidents: number | null
-  // all monitors together; null when there were no checks, undefined when uptime couldn't be loaded
   uptime: number | null | undefined
 }
 

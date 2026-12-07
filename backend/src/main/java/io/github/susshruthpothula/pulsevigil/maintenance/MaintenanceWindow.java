@@ -21,11 +21,6 @@ import java.util.List;
 import java.util.Set;
 import org.hibernate.annotations.BatchSize;
 
-/**
- * A planned time when some monitors are expected to be down. It covers {@code startsAt} up to, not including,
- * {@code endsAt}: active at exactly its start, no longer active at exactly its end. The same rule is in
- * {@link MaintenanceWindowRepository}, for the queries.
- */
 @Entity
 @Table(name = "maintenance_windows")
 public class MaintenanceWindow {
@@ -48,11 +43,9 @@ public class MaintenanceWindow {
     @Column(name = "created_by", nullable = false, length = 50, updatable = false)
     private String createdBy;
 
-    // every response lists them, so they're always loaded
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "maintenance_window_monitors", joinColumns = @JoinColumn(name = "window_id"))
     @Column(name = "monitor_id", nullable = false)
-    // a list of windows loads their monitors in a few queries, not one per window
     @BatchSize(size = 50)
     private Set<Long> monitorIds = new HashSet<>();
 
@@ -74,7 +67,6 @@ public class MaintenanceWindow {
         set(title, startsAt, endsAt, monitorIds);
     }
 
-    // Postgres keeps microseconds, so the saved value is the same one we get back later
     @PrePersist
     void onCreate() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -98,15 +90,10 @@ public class MaintenanceWindow {
         return statusAt(now) == Status.ACTIVE;
     }
 
-    /** Changes everything but who created it. Only for a window that hasn't started, the service checks that. */
     public void update(String title, Instant startsAt, Instant endsAt, Collection<Long> monitorIds) {
         set(title, startsAt, endsAt, monitorIds);
     }
 
-    /**
-     * Ends an active window now. Ending one that already ended changes nothing and returns false.
-     * A window that hasn't started can't be ended (it should be deleted instead).
-     */
     public boolean end(Instant now) {
         return switch (statusAt(now)) {
             case ACTIVE -> {
@@ -122,7 +109,6 @@ public class MaintenanceWindow {
         this.title = title;
         this.startsAt = micros(startsAt);
         this.endsAt = micros(endsAt);
-        // changed in place, so Hibernate only writes the monitors that were added or removed
         this.monitorIds.retainAll(monitorIds);
         this.monitorIds.addAll(monitorIds);
     }

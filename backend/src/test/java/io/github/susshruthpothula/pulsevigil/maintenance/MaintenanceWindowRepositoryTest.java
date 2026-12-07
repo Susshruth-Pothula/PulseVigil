@@ -18,11 +18,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 
-// Runs against the same local Postgres as the other @SpringBootTest tests.
 @SpringBootTest
 class MaintenanceWindowRepositoryTest {
 
-    // far in the past, so windows in a local dev database don't count here
     private static final Instant START = Instant.parse("2000-01-01T22:00:00Z");
     private static final Instant END = Instant.parse("2000-01-01T23:30:00Z");
 
@@ -92,13 +90,11 @@ class MaintenanceWindowRepositoryTest {
     @Test
     void theMonitorListGetsEachMonitorOnceAndKeepsTheSameEdges() {
         save(START, END, inWindow, other);
-        // overlapping, inWindow is in both
         save(START.plusSeconds(600), END.plusSeconds(600), inWindow);
 
         assertThat(windows.findMonitorIdsUnderMaintenance(START.minusNanos(1000))).isEmpty();
         assertThat(windows.findMonitorIdsUnderMaintenance(START.plusSeconds(900)))
                 .containsExactlyInAnyOrder(inWindow.getId(), other.getId());
-        // the first window ended, the second hasn't
         assertThat(windows.findMonitorIdsUnderMaintenance(END)).containsExactly(inWindow.getId());
         assertThat(windows.findMonitorIdsUnderMaintenance(END.plusSeconds(600))).isEmpty();
     }

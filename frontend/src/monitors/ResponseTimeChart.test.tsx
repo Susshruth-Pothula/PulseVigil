@@ -13,7 +13,6 @@ function check(minute: number, status: 'UP' | 'DOWN', responseTimeMs: number, er
   }
 }
 
-// newest first, like the API
 const results = [check(3, 'UP', 300), check(2, 'DOWN', 5000, 'Timed out after 5000 ms'), check(1, 'UP', 100), check(0, 'UP', 200)]
 
 function chart() {
@@ -36,7 +35,6 @@ describe('ResponseTimeChart', () => {
     const group = chart()
 
     act(() => group.focus())
-    // focusing starts at the newest check
     expect(readout()).toHaveTextContent('Up · 300 ms')
 
     fireEvent.keyDown(group, { key: 'ArrowLeft' })
@@ -46,7 +44,7 @@ describe('ResponseTimeChart', () => {
     expect(readout()).toHaveTextContent('Up · 200 ms')
 
     fireEvent.keyDown(group, { key: 'ArrowLeft' })
-    expect(readout()).toHaveTextContent('Up · 200 ms') // already at the oldest
+    expect(readout()).toHaveTextContent('Up · 200 ms')
 
     fireEvent.keyDown(group, { key: 'ArrowRight' })
     expect(readout()).toHaveTextContent('Up · 100 ms')
@@ -68,7 +66,6 @@ describe('ResponseTimeChart', () => {
   it('reads the nearest check on hover', () => {
     render(<ResponseTimeChart results={results} />)
     const svg = chart().querySelector('svg')!
-    // jsdom has no layout, so give the chart a size: 640 px wide starting at 0
     svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 220, right: 640, bottom: 220, x: 0, y: 0, toJSON: () => ({}) })
 
     fireEvent.mouseMove(svg, { clientX: 0 })
@@ -85,7 +82,6 @@ describe('ResponseTimeChart', () => {
     render(<ResponseTimeChart results={results} />)
     const svg = chart().querySelector('svg')!
 
-    // oldest first: up, up, DOWN, up
     expect(svg.querySelectorAll('path.response-line')).toHaveLength(1)
     expect(svg.querySelectorAll('circle.response-dot')).toHaveLength(1)
     expect(svg.querySelectorAll('rect.down-mark')).toHaveLength(1)
@@ -111,7 +107,6 @@ describe('ResponseTimeChart', () => {
     expect(readout()).toHaveTextContent('Down · Connection refused')
     fireEvent.keyDown(group, { key: 'Home' })
     expect(readout()).toHaveTextContent('Down · Timed out')
-    // no line, three down marks, and a readable axis
     const svg = group.querySelector('svg')!
     expect(svg.querySelectorAll('path.response-line')).toHaveLength(0)
     expect(svg.querySelectorAll('rect.down-mark')).toHaveLength(3)

@@ -11,9 +11,9 @@ public record MonitorResponse(
         int timeoutMs,
         Integer expectedStatus,
         boolean enabled,
+        boolean onStatusPage,
         Instant createdAt,
         Instant updatedAt,
-        // in an active maintenance window right now: checks run, but no incidents open
         boolean inMaintenance
 ) {
     static MonitorResponse from(Monitor monitor, boolean inMaintenance) {
@@ -26,6 +26,7 @@ public record MonitorResponse(
                 monitor.getTimeoutMs(),
                 monitor.getExpectedStatus(),
                 monitor.isEnabled(),
+                monitor.isOnStatusPage(),
                 monitor.getCreatedAt(),
                 monitor.getUpdatedAt(),
                 inMaintenance);

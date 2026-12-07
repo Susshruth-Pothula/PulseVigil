@@ -22,8 +22,6 @@ import { ResponseTimeChart } from '../monitors/ResponseTimeChart.tsx'
 import { formatInterval, STATUS_LABELS, statusOf } from '../monitors/status.ts'
 import { UptimePanel } from '../monitors/UptimePanel.tsx'
 
-// incidents and uptime are null when they couldn't be loaded yet; the rest of the page still shows.
-// The *Stale flags mean the last refresh of them failed and what's shown is from before.
 type Loaded = {
   monitor: Monitor
   results: CheckResult[]
@@ -56,9 +54,6 @@ export function MonitorDetailPage() {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
 
-  // Same loop as the list: loads never overlap, and bumping `attempt` restarts it and cancels a
-  // load in flight. Once the monitor is known to be gone there's nothing left to refresh, so the
-  // loop stops (that also cancels a load in flight and its timer).
   const reload = useRefreshLoop(
     async (signal) => {
       try {
@@ -75,8 +70,6 @@ export function MonitorDetailPage() {
           }),
         ])
         if (signal.aborted) return
-        // If only the incidents failed, keep showing the ones already on screen instead of
-        // replacing the list, so a message under them (e.g. a failed acknowledge) stays too.
         setData((previous) => ({
           monitor,
           results,
@@ -89,7 +82,7 @@ export function MonitorDetailPage() {
       } catch (err) {
         if (signal.aborted || isAbortError(err)) return
         if (err instanceof ApiError && err.status === 404) {
-          setNotFound(true) // stops the loop
+          setNotFound(true)
           return
         }
         setError(err instanceof Error ? err.message : 'Something went wrong.')
@@ -99,7 +92,6 @@ export function MonitorDetailPage() {
     validId && !notFound,
   )
 
-  // only this monitor's events matter here; anything about it reloads the whole page
   useLiveMessages((message) => {
     if (message.type === 'ready') {
       reload()
@@ -112,12 +104,10 @@ export function MonitorDetailPage() {
     }
   })
 
-  // When the delete confirmation opens, start on Cancel, the safe choice.
   useEffect(() => {
     if (confirmingDelete) cancelDeleteRef.current?.focus()
   }, [confirmingDelete])
 
-  // A 404 from an action means someone else deleted the monitor while this page was open.
   function isGone(err: unknown): boolean {
     return err instanceof ApiError && err.status === 404
   }
@@ -128,7 +118,7 @@ export function MonitorDetailPage() {
     setActionError(null)
     try {
       await setMonitorEnabled(id, !data.monitor.enabled)
-      setAttempt((n) => n + 1) // reload straight away to show the saved state
+      setAttempt((n) => n + 1)
     } catch (err) {
       if (isGone(err)) setNotFound(true)
       else setActionError(actionMessage(err))
@@ -167,7 +157,6 @@ export function MonitorDetailPage() {
   const latest = results?.[0]
   const summary = results ? summarize(results) : null
 
-  // One heading and layout in every state; only the content below changes.
   return (
     <div className="detail-page">
       <p className="breadcrumb">

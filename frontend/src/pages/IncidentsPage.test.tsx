@@ -134,7 +134,6 @@ describe('incidents page', () => {
     let loads = 0
     const fetchMock = mockApi({
       'GET /api/auth/me': () => Response.json(admin),
-      // resolved by the detector between the first load and the click
       [openUrl]: () => Response.json(loads++ === 0 ? [ongoing] : []),
       'POST /api/incidents/5/acknowledge': () =>
         Response.json({ detail: 'Incident 5 is already resolved' }, { status: 409 }),

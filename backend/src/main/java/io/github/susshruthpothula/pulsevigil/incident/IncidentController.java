@@ -21,7 +21,6 @@ public class IncidentController {
         this.service = service;
     }
 
-    /** Incidents of all monitors, newest first. {@code status} is open, resolved or all; {@code limit} is 1-500. */
     @GetMapping("/api/incidents")
     public List<IncidentResponse> list(@RequestParam(defaultValue = "all") String status,
                                        @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit) {
@@ -43,7 +42,6 @@ public class IncidentController {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status must be open, resolved or all");
     }
 
-    // admin only, through the rule for non-GET /api/** requests
     @PostMapping("/api/incidents/{id}/acknowledge")
     public IncidentResponse acknowledge(@PathVariable long id, Authentication authentication) {
         return service.acknowledge(id, authentication.getName(), Instant.now());

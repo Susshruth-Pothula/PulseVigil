@@ -58,7 +58,6 @@ class MaintenanceWindowTest {
         assertThat(window.getEndsAt()).isEqualTo(END);
     }
 
-    // active at exactly its start, so it can be ended right then and covers no time at all
     @Test
     void endingAtTheMomentItStartsLeavesAnEmptyWindow() {
         assertThat(window.end(START)).isTrue();

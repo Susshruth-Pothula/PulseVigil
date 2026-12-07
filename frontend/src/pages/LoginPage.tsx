@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../auth/context.ts'
 import { Logo } from '../layout/Logo.tsx'
 
@@ -93,6 +93,9 @@ export function LoginPage() {
         <button type="submit" className="button primary" disabled={submitting}>
           {submitting ? 'Logging in...' : 'Log in'}
         </button>
+        <Link to="/status" className="login-status-link">
+          View status
+        </Link>
       </form>
     </main>
   )

@@ -18,10 +18,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Windows that haven't started can be changed or deleted. Once a window has started it's history that uptime
- * figures rely on: an active one can only be ended early, an ended one can't be changed at all.
- */
 @Service
 @Transactional(readOnly = true)
 public class MaintenanceWindowService {
@@ -33,7 +29,6 @@ public class MaintenanceWindowService {
     static final int MAX_MONITORS = 100;
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 500;
-    // enough for clocks that differ a little and for "start now" from a form, not for back-dating
     static final Duration MAX_START_IN_PAST = Duration.ofMinutes(5);
     static final Duration MAX_LENGTH = Duration.ofDays(7);
 
@@ -87,7 +82,6 @@ public class MaintenanceWindowService {
         windows.flush();
     }
 
-    /** Ends an active window now. Ending one that already ended returns it unchanged, so a retry is harmless. */
     @Transactional
     public MaintenanceWindowResponse end(long id, String by, Instant now) {
         MaintenanceWindow window = find(id);
@@ -101,8 +95,6 @@ public class MaintenanceWindowService {
         return MaintenanceWindowResponse.from(window, now);
     }
 
-    // The checked time is the one the request is handled at, so a window that started meanwhile is refused.
-    // Two changes to the same window at once are caught by its version.
     private static void requireUpcoming(MaintenanceWindow window, Instant now, String what) {
         Status status = window.statusAt(now);
         if (status == Status.ACTIVE) {
@@ -114,7 +106,6 @@ public class MaintenanceWindowService {
         }
     }
 
-    // the same rules for a new window and for a change
     private Set<Long> validate(MaintenanceWindowRequest request, Instant now) {
         if (!request.endsAt().isAfter(request.startsAt())) {
             throw new BadRequestException("endsAt must be after startsAt");

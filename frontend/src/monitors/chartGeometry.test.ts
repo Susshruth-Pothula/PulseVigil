@@ -54,7 +54,6 @@ describe('buildChart', () => {
     const layout = buildChart([check(0, 'UP', 60), check(1, 'UP', 120)], 600)!
 
     expect(layout.yTicks.map((t) => t.value)).toEqual([0, 100, 200])
-    // 120 of 200 ms is 60% of the plot height up from the bottom
     const height = layout.plot.bottom - layout.plot.top
     expect(layout.points[1].y).toBeCloseTo(layout.plot.bottom - 0.6 * height)
   })
@@ -69,12 +68,10 @@ describe('buildChart', () => {
 
     expect(layout.points[2].y).toBeNull()
     expect(layout.segments).toHaveLength(2)
-    // the 5000 ms timeout doesn't stretch the scale
     expect(layout.yTicks[2].value).toBe(100)
   })
 
   it('breaks the line across a long stretch without checks', () => {
-    // checks every minute, then nothing for 20 hours (the checker was off), then more checks
     const checks = [check(0, 'UP'), check(1, 'UP'), check(1201, 'UP'), check(1202, 'UP')]
 
     expect(buildChart(checks, 600)!.segments).toHaveLength(1)
@@ -82,19 +79,16 @@ describe('buildChart', () => {
   })
 
   it('draws a lone up check as a dot instead of losing it', () => {
-    // one check on its own between two long gaps, and one right after a down check
     const checks = [check(0, 'UP'), check(1, 'UP'), check(600, 'UP'), check(1200, 'DOWN'), check(1201, 'UP')]
     const layout = buildChart(checks, 600, { maxGapMs: 3 * 60_000 })!
 
     expect(layout.segments).toHaveLength(1)
     expect(layout.dots).toHaveLength(2)
     expect(layout.dots[0].x).toBeCloseTo(layout.points[2].x)
-    // every up check is drawn: 2 in the line + 2 dots
     expect(layout.dots.length + 2).toBe(layout.points.filter((p) => p.y !== null).length)
   })
 
   it('keeps axis labels apart and always labels the newest time', () => {
-    // most checks are recent, so a middle label by position would sit on top of the last one
     const checks = [check(0, 'UP'), check(1199, 'UP'), check(1200, 'UP')]
     const layout = buildChart(checks, 600)!
 
@@ -113,9 +107,7 @@ describe('buildChart', () => {
   it('gives longer date labels more room on a phone-width chart', () => {
     const twoDays = [check(0, 'UP'), check(60 * 26, 'UP')]
 
-    // 290 px wide, like a phone: the middle date label would collide, so only the two ends stay
     expect(buildChart(twoDays, 290)!.xTicks).toHaveLength(2)
-    // wide enough on a desktop for all three
     expect(buildChart(twoDays, 900)!.xTicks).toHaveLength(3)
   })
 

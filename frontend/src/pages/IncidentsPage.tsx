@@ -20,7 +20,6 @@ export function IncidentsPage() {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  // Same refresh loop as the monitor list. Changing the filter or bumping `attempt` restarts it.
   const refresh = useRefreshLoop(
     async (signal) => {
       try {
@@ -42,7 +41,6 @@ export function IncidentsPage() {
 
   function choose(next: IncidentFilter) {
     if (next === filter) return
-    // don't show the other filter's list under the new heading while it loads
     setIncidents(null)
     setError(null)
     setFilter(next)

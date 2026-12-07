@@ -23,12 +23,12 @@ const shop: Monitor = {
   enabled: true,
   createdAt: '2026-11-28T10:00:00Z',
   updatedAt: '2026-11-28T10:00:00Z',
+  onStatusPage: false,
   inMaintenance: false,
 }
 
 const resultsUrl = 'GET /api/monitors/7/results?limit=200'
 
-// newest first, one minute apart
 function results(list: [('UP' | 'DOWN'), number, string?][]): CheckResult[] {
   const newest = Date.parse('2026-11-29T12:00:00Z')
   return list.map(([status, ms, error], i) => ({
@@ -134,7 +134,6 @@ describe('uptime and SLO', () => {
       windows: base.windows.map((window) => ({
         ...window,
         uptime: values[window.window],
-        // 30d and 90d reach further back than raw results are kept
         maintenanceExclusion: window.window === '30d' || window.window === '90d' ? 'HOURLY_BEFORE_EXACT_FROM' : 'EXACT',
         exactFrom: window.window === '30d' || window.window === '90d' ? exactFrom : window.from,
       })),
@@ -290,7 +289,6 @@ describe('uptime and SLO', () => {
     expect(screen.queryByText("Couldn't load uptime.")).not.toBeInTheDocument()
   })
 
-  // it's read from the monitor on every refresh, never worked out from its status
   it('takes the maintenance badge away when the next refresh says maintenance is over', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let monitorCalls = 0
@@ -349,14 +347,11 @@ describe('incidents section', () => {
 
     const section = await screen.findByRole('region', { name: 'Incidents' })
     expect(await within(section).findByText('Ongoing')).toBeInTheDocument()
-    // the monitor's own page doesn't link to itself
     expect(within(section).queryByRole('link', { name: 'Shop' })).not.toBeInTheDocument()
     fireEvent.click(within(section).getByRole('button', { name: 'Acknowledge' }))
     expect(await within(section).findByText(/Acknowledged by admin at/)).toBeInTheDocument()
   })
 
-  // regression: the list (and with it the acknowledge message) used to be replaced by
-  // "Couldn't load incidents." when the reload after a 409 failed
   it('keeps the incidents and the 409 message when the reload after it fails', async () => {
     let incidentLoads = 0
     mockApi({
@@ -413,9 +408,7 @@ describe('incidents section', () => {
 
 describe('pause and resume', () => {
   it('reads the monitor fresh and sends every field back with only enabled changed', async () => {
-    // a TCP monitor with an expected status set through the API: the form would drop it, this mustn't
     const tcp: Monitor = { ...shop, type: 'TCP', target: 'db:5432', expectedStatus: 201 }
-    // what the server has stored; the first read is the page load
     let stored: Monitor = tcp
     let getCount = 0
     const fetchMock = mockApi({
@@ -423,7 +416,6 @@ describe('pause and resume', () => {
       'GET /api/monitors/7': () => {
         getCount++
         if (getCount === 2) {
-          // someone renamed it after the page loaded; the fresh read must pick that up
           stored = { ...stored, name: 'Database (renamed)', timeoutMs: 2000 }
         }
         return Response.json(stored)
@@ -447,8 +439,8 @@ describe('pause and resume', () => {
       timeoutMs: 2000,
       expectedStatus: 201,
       enabled: false,
+      onStatusPage: false,
     })
-    // the page reloads and now offers Resume
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument()
   })
 
@@ -536,11 +528,9 @@ describe('delete', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
 
     const question = document.getElementById('delete-question')!
-    // exactly the name, character for character, between the outer quotes
     expect(question.textContent).toBe(
       `Delete “${odd}”? This also deletes all of its check results. This can't be undone.`,
     )
-    // the markup in the name stayed text: no element was created from it
     expect(question.querySelector('img')).toBeNull()
     expect(document.querySelectorAll('img')).toHaveLength(0)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(odd)
@@ -569,7 +559,6 @@ describe('when the monitor is deleted somewhere else', () => {
     })
     expect(await screen.findByRole('heading', { name: 'Monitor not found' })).toBeInTheDocument()
 
-    // no more requests for it, however long the page stays open
     const requestsSoFar = calls(fetchMock, 'GET /api/monitors/7').length
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_MS * 5)
@@ -638,12 +627,12 @@ describe('refreshing', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_MS)
     })
-    expect(resultCalls).toBe(2) // the second load starts and hangs
+    expect(resultCalls).toBe(2)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_MS * 2 + 1000)
     })
-    expect(resultCalls).toBe(2) // nothing new while it's still running
+    expect(resultCalls).toBe(2)
 
     await act(async () => {
       slowResults.open()

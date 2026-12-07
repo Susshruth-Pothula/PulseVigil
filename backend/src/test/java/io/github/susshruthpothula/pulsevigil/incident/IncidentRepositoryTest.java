@@ -17,8 +17,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
-// Not @Transactional on purpose: every repository call gets its own persistence context,
-// so loading the same incident twice gives two separate copies, like two instances would have.
 @SpringBootTest
 class IncidentRepositoryTest {
 
@@ -42,7 +40,6 @@ class IncidentRepositoryTest {
 
     @AfterEach
     void tearDown() {
-        // incidents go with the monitor through ON DELETE CASCADE
         if (monitors.existsById(monitor.getId())) {
             monitors.deleteById(monitor.getId());
         }
@@ -78,14 +75,12 @@ class IncidentRepositoryTest {
         assertThat(incidents.findByMonitorIdAndResolvedAtIsNull(monitor.getId())).isEmpty();
     }
 
-    // the database is the last line of defence when two instances try to open one at the same time
     @Test
     void secondOpenIncidentForTheSameMonitorIsRejected() {
         incidents.saveAndFlush(new Incident(monitor.getId(), START, 2, 2, null));
 
         assertThatThrownBy(() -> incidents.saveAndFlush(new Incident(monitor.getId(), START.plusSeconds(5), 2, 2, null)))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                // the detector skips exactly this error quietly
                 .matches(IncidentDetector::isDuplicateOpenIncident, "is the one-open-incident clash");
     }
 
@@ -117,7 +112,6 @@ class IncidentRepositoryTest {
     void fewerDownRegionsThanRequiredIsRejected() {
         assertThatThrownBy(() -> incidents.saveAndFlush(new Incident(monitor.getId(), START, 1, 2, null)))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                // a broken check constraint is a bug, not the expected race
                 .matches(e -> !IncidentDetector.isDuplicateOpenIncident(e), "is not the one-open-incident clash");
     }
 
@@ -153,8 +147,6 @@ class IncidentRepositoryTest {
         assertThat(incidents.findById(saved.getId())).isEmpty();
     }
 
-    // --- ordering
-
     @Test
     void sameStartTimeIsOrderedByIdNewestFirst() {
         Incident first = resolvedIncident(START, 60);
@@ -175,8 +167,6 @@ class IncidentRepositoryTest {
                 .get().extracting(Incident::getId).isEqualTo(newer.getId()).isNotEqualTo(older.getId());
     }
 
-    // --- new constraints (written with plain SQL, since the entity never produces these states)
-
     @Test
     void acknowledgedAtWithoutWhoIsRejected() {
         Incident incident = incidents.save(new Incident(monitor.getId(), START, 2, 2, null));
@@ -194,8 +184,6 @@ class IncidentRepositoryTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    // --- optimistic locking: two copies of the same row, changed one after the other
-
     @Test
     void secondReopenFromAStaleCopyFailsAndLosesNothing() {
         Incident resolved = resolvedIncident(START, 240);
@@ -209,7 +197,6 @@ class IncidentRepositoryTest {
 
         assertThatThrownBy(() -> incidents.saveAndFlush(copyB))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class)
-                // the detector skips exactly this conflict quietly
                 .matches(IncidentDetector::isIncidentChangedElsewhere, "is a version conflict on Incident");
 
         Incident stored = incidents.findById(resolved.getId()).orElseThrow();
@@ -227,7 +214,6 @@ class IncidentRepositoryTest {
 
         detectorCopy.resolve(START.plusSeconds(120));
         incidents.saveAndFlush(detectorCopy);
-        // the admin's copy still looks open, so acknowledging it works in memory
         adminCopy.acknowledge("admin", START.plusSeconds(121));
 
         assertThatThrownBy(() -> incidents.saveAndFlush(adminCopy))

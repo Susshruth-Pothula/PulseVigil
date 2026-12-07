@@ -42,6 +42,9 @@ public class Monitor {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(name = "on_status_page", nullable = false)
+    private boolean onStatusPage;
+
     @Column(name = "next_check_at", nullable = false)
     private Instant nextCheckAt;
 
@@ -80,8 +83,11 @@ public class Monitor {
         this.timeoutMs = timeoutMs;
         this.expectedStatus = expectedStatus;
         this.enabled = enabled;
-        // new or edited monitors get checked on the next scheduler run
         this.nextCheckAt = Instant.now();
+    }
+
+    public void showOnStatusPage(boolean onStatusPage) {
+        this.onStatusPage = onStatusPage;
     }
 
     public void scheduleNext(Instant nextCheckAt) {
@@ -96,6 +102,7 @@ public class Monitor {
     public int getTimeoutMs() { return timeoutMs; }
     public Integer getExpectedStatus() { return expectedStatus; }
     public boolean isEnabled() { return enabled; }
+    public boolean isOnStatusPage() { return onStatusPage; }
     public Instant getNextCheckAt() { return nextCheckAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

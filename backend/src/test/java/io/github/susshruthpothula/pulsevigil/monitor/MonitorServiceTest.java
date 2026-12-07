@@ -33,7 +33,6 @@ class MonitorServiceTest {
         repository = mock(MonitorRepository.class);
         maintenance = mock(MaintenanceWindowRepository.class);
         service = new MonitorService(repository, maintenance, published::add);
-        // the database gives new monitors an id
         when(repository.save(any(Monitor.class))).thenAnswer(invocation -> {
             Monitor monitor = invocation.getArgument(0);
             ReflectionTestUtils.setField(monitor, "id", 7L);
@@ -45,7 +44,7 @@ class MonitorServiceTest {
     @Test
     void createAppliesDefaultsAndTrimsInput() {
         MonitorRequest request = new MonitorRequest(
-                "  Example  ", MonitorType.HTTP, " https://example.com ", null, null, 200, null);
+                "  Example  ", MonitorType.HTTP, " https://example.com ", null, null, 200, null, null);
 
         MonitorResponse response = service.create(request);
 
@@ -63,7 +62,7 @@ class MonitorServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(existing));
 
         MonitorResponse response = service.update(1L,
-                new MonitorRequest("New", MonitorType.TCP, "example.com:443", 120, 2000, null, false));
+                new MonitorRequest("New", MonitorType.TCP, "example.com:443", 120, 2000, null, false, null));
 
         assertThat(response.name()).isEqualTo("New");
         assertThat(response.type()).isEqualTo(MonitorType.TCP);
@@ -99,14 +98,14 @@ class MonitorServiceTest {
 
         assertThat(service.get(2L).inMaintenance()).isTrue();
         assertThat(service.update(2L, new MonitorRequest("New", MonitorType.HTTP, "https://example.com", null, null,
-                null, null)).inMaintenance()).isTrue();
+                null, null, null)).inMaintenance()).isTrue();
     }
 
     @Test
     void changesArePublishedForDashboards() {
         when(repository.findById(2L)).thenReturn(Optional.of(monitor(2L)));
         MonitorRequest request = new MonitorRequest("New", MonitorType.HTTP, "https://example.com", null, null,
-                null, null);
+                null, null, null);
 
         service.create(request);
         service.update(2L, request);
@@ -124,6 +123,30 @@ class MonitorServiceTest {
 
         assertThatThrownBy(() -> service.delete(42L)).isInstanceOf(NotFoundException.class);
         assertThat(published).isEmpty();
+    }
+
+    @Test
+    void aNewMonitorIsPrivateUnlessAskedOtherwise() {
+        assertThat(service.create(request(null)).onStatusPage()).isFalse();
+        assertThat(service.create(request(false)).onStatusPage()).isFalse();
+        assertThat(service.create(request(true)).onStatusPage()).isTrue();
+    }
+
+    @Test
+    void anUpdateWithoutTheFlagKeepsItAndOneWithItChangesIt() {
+        Monitor shown = monitor(2L);
+        shown.showOnStatusPage(true);
+        when(repository.findById(2L)).thenReturn(Optional.of(shown));
+
+        assertThat(service.update(2L, request(null)).onStatusPage()).isTrue();
+        assertThat(service.update(2L, request(false)).onStatusPage()).isFalse();
+        assertThat(service.update(2L, request(null)).onStatusPage()).isFalse();
+        assertThat(service.update(2L, request(true)).onStatusPage()).isTrue();
+    }
+
+    private static MonitorRequest request(Boolean onStatusPage) {
+        return new MonitorRequest("New", MonitorType.HTTP, "https://example.com", null, null, null, null,
+                onStatusPage);
     }
 
     private static Monitor monitor(long id) {

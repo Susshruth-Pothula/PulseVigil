@@ -1,6 +1,5 @@
 import type { CheckResult, Monitor } from '../api/monitors.ts'
 
-// results is null when that monitor's results couldn't be loaded
 export type MonitorView = { monitor: Monitor; results: CheckResult[] | null }
 
 export type MonitorStatus = 'up' | 'down' | 'paused' | 'pending' | 'unknown'
@@ -36,7 +35,6 @@ export function formatInterval(seconds: number): string {
   return `${seconds}s`
 }
 
-// Runs fn over items with at most `limit` calls in flight at once, keeping the results in order.
 export async function mapWithLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length)
   let next = 0

@@ -9,9 +9,6 @@ function describe(result: CheckResult): string {
   return `${time} · Down${result.error ? ` · ${result.error}` : ''}`
 }
 
-// Response time of the up checks as a line; down checks as red marks on the baseline.
-// Keyboard: focus the chart, then Left/Right step through checks, Home/End jump to the ends.
-// More than this many missed checks in a row breaks the line instead of drawing across the gap.
 const MISSED_CHECKS_BEFORE_GAP = 3
 
 export function ResponseTimeChart({ results, intervalSeconds }: { results: CheckResult[]; intervalSeconds?: number }) {
@@ -127,7 +124,6 @@ export function ResponseTimeChart({ results, intervalSeconds }: { results: Check
           {point ? describe(point.result) : 'Hover over the chart, or focus it and use the arrow keys, to read single checks.'}
         </p>
       )}
-      {/* only with a chart: with no checks, the message above already says so */}
       {layout && (
         <p id={summaryId} className="muted chart-summary">
           {summaryText}

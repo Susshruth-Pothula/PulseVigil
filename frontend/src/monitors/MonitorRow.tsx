@@ -3,7 +3,6 @@ import { HeartbeatBars } from './HeartbeatBars.tsx'
 import { formatInterval, STATUS_LABELS, statusOf, type MonitorView } from './status.ts'
 import { formatUptime } from './uptime.ts'
 
-// uptime: the monitor's 24h uptime (null when it had no checks), or undefined when uptime couldn't be loaded
 type Props = { view: MonitorView; canEdit: boolean; uptime: number | null | undefined }
 
 export function MonitorRow({ view, canEdit, uptime }: Props) {

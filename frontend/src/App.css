@@ -15,7 +15,6 @@
   color: var(--muted);
 }
 
-/* Login */
 .login-screen {
   min-height: 100vh;
   display: flex;
@@ -72,7 +71,6 @@
   font-size: 13px;
 }
 
-/* Logged-in shell */
 .app-shell {
   min-height: 100vh;
   display: grid;
@@ -171,7 +169,6 @@
 
 @media (max-width: 700px) {
   .app-shell {
-    /* minmax(0, ...) so wide content can't push the page wider than the screen */
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -185,7 +182,6 @@
   }
 }
 
-/* Monitor list */
 .monitors-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
@@ -379,7 +375,6 @@
   margin: 0 0 12px;
 }
 
-/* Not enough room for a side panel: the summary moves above the list as one row. */
 @media (max-width: 1100px) {
   .monitors-page {
     grid-template-columns: minmax(0, 1fr);
@@ -404,7 +399,6 @@
   }
 }
 
-/* Create and edit form */
 .new-monitor {
   text-align: center;
   text-decoration: none;
@@ -470,6 +464,18 @@ select[aria-invalid='true'] {
   gap: 8px;
 }
 
+.checkbox-field.with-hint {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.checkbox-field.with-hint label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .form-actions {
   display: flex;
   gap: 10px;
@@ -485,7 +491,6 @@ select[aria-invalid='true'] {
   }
 }
 
-/* Monitor detail */
 .monitor-name a {
   color: var(--text);
   text-decoration: none;
@@ -648,8 +653,6 @@ select[aria-invalid='true'] {
   margin: 0 0 8px;
 }
 
-/* The chart's width comes from this box, never the other way round: the SVG is redrawn
-   at whatever width the box is measured at, so the box mustn't grow to fit the SVG. */
 .chart-area {
   width: 100%;
   min-width: 0;
@@ -722,7 +725,6 @@ select[aria-invalid='true'] {
   fill: var(--up);
 }
 
-/* Incidents */
 .incidents-page {
   display: flex;
   flex-direction: column;
@@ -858,7 +860,6 @@ select[aria-invalid='true'] {
   color: var(--text);
 }
 
-/* Checks still run during maintenance, but no incidents open. */
 .maintenance-badge {
   display: inline-block;
   margin-left: 6px;
@@ -1014,4 +1015,196 @@ select[aria-invalid='true'] {
   .incident-row .status-pill {
     justify-self: start;
   }
+}
+
+.login-status-link {
+  align-self: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.status-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.status-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-header h1 {
+  margin: 0;
+  font-size: 24px;
+}
+
+.status-banner {
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: 17px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.status-banner.operational {
+  background: var(--up);
+  color: #06210d;
+  border-color: transparent;
+}
+
+.status-banner.partial_outage,
+.status-banner.maintenance,
+.status-banner.no_data {
+  background: var(--warn);
+  color: #261a02;
+  border-color: transparent;
+}
+
+.status-banner.major_outage {
+  background: var(--down);
+  color: #2a0705;
+  border-color: transparent;
+}
+
+.status-services {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.status-service {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-service + .status-service {
+  border-top: 1px solid var(--border);
+}
+
+.status-service-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-service-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-service-uptime {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status-service .status-pill {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+.status-pill.maintenance {
+  background: var(--warn);
+  color: #261a02;
+}
+
+.day-bars {
+  display: grid;
+  grid-template-columns: repeat(90, minmax(0, 1fr));
+  gap: 2px;
+  height: 32px;
+  border-radius: 4px;
+}
+
+.day-bars:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.day-bar {
+  border-radius: 2px;
+  background: var(--panel-2);
+}
+
+.day-bar.full {
+  background: var(--up);
+}
+
+.day-bar.minor {
+  background: var(--warn);
+}
+
+.day-bar.major {
+  background: var(--down);
+}
+
+.day-bar.selected {
+  outline: 2px solid var(--text);
+}
+
+.day-bars-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.day-readout {
+  color: var(--text);
+  text-align: center;
+}
+
+.status-section h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+
+.status-maintenance,
+.status-incidents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-maintenance li,
+.status-incidents li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.status-item-title {
+  font-weight: 600;
+}
+
+.status-footer {
+  margin: 0;
+  font-size: 13px;
 }

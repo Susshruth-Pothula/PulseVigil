@@ -3,7 +3,6 @@ package io.github.susshruthpothula.pulsevigil.uptime;
 import java.time.Duration;
 import java.util.Optional;
 
-/** The periods uptime is reported for. 90 days is as long as hourly rollups are kept. */
 public enum UptimeWindow {
 
     DAY("24h", Duration.ofDays(1)),

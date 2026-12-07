@@ -24,12 +24,12 @@ function monitor(id: number, overrides: Partial<Monitor> = {}): Monitor {
     enabled: true,
     createdAt: '2026-11-28T10:00:00Z',
     updatedAt: '2026-11-28T10:00:00Z',
+    onStatusPage: false,
     inMaintenance: false,
     ...overrides,
   }
 }
 
-// `statuses` is newest first, like the backend sends them; one minute apart
 function results(statuses: ('UP' | 'DOWN')[], responseTimeMs = 120): CheckResult[] {
   const newest = Date.parse('2026-11-28T12:00:00Z')
   return statuses.map((status, i) => ({
@@ -111,7 +111,6 @@ describe('monitor list', () => {
     mockApi({
       'GET /api/auth/me': () => Response.json(admin),
       'GET /api/monitors': () => Response.json([monitor(1, { name: 'API' })]),
-      // newest first: the latest check failed
       [resultsUrl(1)]: () => Response.json(results(['DOWN', 'UP', 'UP'])),
     })
 
@@ -170,8 +169,6 @@ describe('monitor list', () => {
   })
 
   it('keeps the same heading while loading and after loading', async () => {
-    // The list answer waits for this gate. It exists before the request, so opening it
-    // can't happen "too early" (the page sends its request just after it shows Loading).
     const listGate = gate()
     mockApi({
       'GET /api/auth/me': () => Response.json(admin),
@@ -190,7 +187,6 @@ describe('monitor list', () => {
     })
     await screen.findByText('No monitors yet')
 
-    // the element isn't swapped for a new one when the content changes
     expect(headingWhileLoading).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Monitors' })).toBe(headingWhileLoading)
   })
@@ -310,7 +306,6 @@ describe('uptime', () => {
     return within(summary).getByText('Uptime 24h, all monitors').nextElementSibling?.textContent ?? null
   }
 
-  // 1 of 1 and 500 of 1000: 501 of 1001 checks, not the 75% an average of the two percentages would be
   it('shows all monitors together in the summary, counting every check once', async () => {
     mockApi({
       'GET /api/auth/me': () => Response.json(viewer),
@@ -404,7 +399,6 @@ describe('uptime', () => {
     expect(document.body).not.toHaveTextContent('NaN')
   })
 
-  // it's read from the monitor on every refresh, never worked out from its status
   it('takes the maintenance badge away when the next refresh says maintenance is over', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let listCalls = 0
@@ -493,19 +487,16 @@ describe('refreshing', () => {
     await screen.findByText('API')
     expect(listCalls).toBe(1)
 
-    // the second load starts and gets stuck waiting for results
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_MS)
     })
     expect(listCalls).toBe(2)
 
-    // more than two more refresh periods pass, but nothing new starts
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFRESH_MS * 2 + 1000)
     })
     expect(listCalls).toBe(2)
 
-    // once the slow load finishes, the next refresh is planned again
     await act(async () => {
       slowResults.open()
     })

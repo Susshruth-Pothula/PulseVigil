@@ -1,8 +1,5 @@
 import { apiFetch } from './client.ts'
 
-// Shapes match UptimeResponses in the backend. Uptime is a percentage the backend already rounded down to
-// 3 decimals, or null when there were no checks to count.
-
 export type MaintenanceExclusion = 'EXACT' | 'HOURLY_BEFORE_EXACT_FROM'
 
 export type WindowUptime = {
@@ -23,7 +20,6 @@ export type RegionUptime = {
   upChecks: number
 }
 
-// met, errorBudgetRemaining and usedDowntimeMinutes are null when there were no checks
 export type Slo = {
   target: number
   window: string
@@ -58,7 +54,6 @@ export type AllUptime = {
   monitors: UptimeRow[]
 }
 
-// what the monitor list shows
 export const LIST_WINDOW = '24h'
 
 export function listUptime(signal?: AbortSignal): Promise<AllUptime> {

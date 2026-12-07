@@ -14,6 +14,7 @@ function monitor(overrides: Partial<Monitor> = {}): Monitor {
     enabled: true,
     createdAt: '2026-11-28T10:00:00Z',
     updatedAt: '2026-11-28T10:00:00Z',
+    onStatusPage: false,
     inMaintenance: false,
     ...overrides,
   }

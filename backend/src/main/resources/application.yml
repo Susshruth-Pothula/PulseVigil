@@ -67,6 +67,11 @@ pulsevigil:
     # a dashboard with more than this many bytes waiting, or one send stuck this long, gets disconnected
     send-buffer-limit: 65536
     send-time-limit: 5s
+  status-page:
+    # shown at the top of the public status page (/status)
+    title: ${STATUS_PAGE_TITLE:Status}
+    # the public page is built at most once per this time, so a change can take this long to show there
+    cache: 30s
   slo:
     # percent of checks that should be up, over a rolling window of this length (at most as long as hourly rollups)
     target: 99.9

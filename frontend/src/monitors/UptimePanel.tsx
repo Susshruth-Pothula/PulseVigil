@@ -7,8 +7,6 @@ function uptimeText(uptime: number | null): string {
 }
 
 export function UptimePanel({ uptime }: { uptime: MonitorUptime }) {
-  // Older data comes from hourly rollups, where maintenance is left out in whole hours. Only said for the
-  // windows that actually reach that far back, with the time the backend says it's exact from.
   const roughWindows = uptime.windows.filter((window) => window.maintenanceExclusion === 'HOURLY_BEFORE_EXACT_FROM')
 
   return (
@@ -47,7 +45,6 @@ function SloPanel({ slo }: { slo: Slo }) {
         <h3 id="slo-title">
           SLO: {formatUptime(slo.target)} over {slo.window}
         </h3>
-        {/* null means no checks: neither met nor missed */}
         {slo.met !== null && (
           <span className={`slo-pill ${slo.met ? 'met' : 'missed'}`}>{slo.met ? 'Met' : 'Not met'}</span>
         )}
@@ -72,7 +69,6 @@ type BudgetProps = { uptime: number; remaining: number; used: number | null; all
 function SloBudget({ uptime, remaining, used, allowed, window }: BudgetProps) {
   const percent = budgetPercent(remaining)
   const overspent = remaining < 0
-  // the bar can't show less than nothing, the number next to it says how far below zero it is
   const width = Math.min(100, Math.max(0, percent))
   return (
     <>

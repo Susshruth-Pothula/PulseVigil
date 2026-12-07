@@ -34,7 +34,6 @@ class MaintenanceWindowServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-04T20:00:00Z");
     private static final Instant START = NOW.plus(Duration.ofHours(2));
     private static final Instant END = START.plus(Duration.ofMinutes(90));
-    // monitors 1, 2 and 3 exist
     private static final Set<Long> EXISTING = Set.of(1L, 2L, 3L);
 
     private MaintenanceWindowRepository windows;
@@ -69,7 +68,6 @@ class MaintenanceWindowServiceTest {
         assertThat(created.title()).isEqualTo("Database upgrade");
         assertThat(created.startsAt()).isEqualTo(START);
         assertThat(created.endsAt()).isEqualTo(END);
-        // duplicates dropped, sorted in the response
         assertThat(created.monitorIds()).containsExactly(1L, 2L);
         assertThat(created.createdBy()).isEqualTo("admin");
         assertThat(created.status()).isEqualTo(Status.UPCOMING);
@@ -138,7 +136,6 @@ class MaintenanceWindowServiceTest {
         verify(windows, never()).saveAndFlush(any());
     }
 
-    // the time checked is when the request is handled: the window started since the page was loaded
     @Test
     void activeWindowCantBeChangedOrDeleted() {
         existing(NOW, END);
@@ -189,7 +186,6 @@ class MaintenanceWindowServiceTest {
 
         assertThat(again.endsAt()).isEqualTo(NOW);
         assertThat(again.status()).isEqualTo(Status.ENDED);
-        // saved once, by the first call
         verify(windows, times(1)).saveAndFlush(any());
     }
 

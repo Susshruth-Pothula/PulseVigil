@@ -8,7 +8,6 @@ public record MaintenanceWindowResponse(
         String title,
         Instant startsAt,
         Instant endsAt,
-        // worked out when the response is made, it isn't stored
         MaintenanceWindow.Status status,
         List<Long> monitorIds,
         String createdBy,

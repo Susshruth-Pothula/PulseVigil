@@ -24,6 +24,9 @@ export function AppLayout() {
           <NavLink to="/incidents" className="nav-link">
             Incidents
           </NavLink>
+          <NavLink to="/status" className="nav-link">
+            Status page
+          </NavLink>
         </nav>
         <div className="sidebar-footer">
           <LiveBadge />

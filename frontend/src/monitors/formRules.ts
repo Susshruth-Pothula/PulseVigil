@@ -1,7 +1,6 @@
 import type { Monitor, MonitorInput, MonitorType } from '../api/monitors.ts'
 import { formatInterval } from './status.ts'
 
-// Form state. Number fields the user types into are kept as text until the form is sent.
 export type FormValues = {
   name: string
   type: MonitorType
@@ -10,11 +9,11 @@ export type FormValues = {
   timeoutMs: string
   expectedStatus: string
   enabled: boolean
+  onStatusPage: boolean
 }
 
 export type FormErrors = Partial<Record<keyof FormValues, string>>
 
-// Same limits as MonitorRequest in the backend.
 export const LIMITS = {
   nameMax: 100,
   targetMax: 2048,
@@ -37,14 +36,13 @@ export const TARGET_HELP: Record<MonitorType, { placeholder: string; hint: strin
 
 export const INTERVAL_PRESETS = [30, 60, 300, 900, 1800, 3600]
 
-// The presets, plus the current value when it's a custom one, so editing never changes it by accident.
 export function intervalOptions(current: number): { seconds: number; label: string }[] {
   const all = INTERVAL_PRESETS.includes(current) ? INTERVAL_PRESETS : [...INTERVAL_PRESETS, current].sort((a, b) => a - b)
   return all.map((seconds) => ({ seconds, label: formatInterval(seconds) }))
 }
 
 export function emptyValues(): FormValues {
-  return { name: '', type: 'HTTP', target: '', intervalSeconds: 60, timeoutMs: '5000', expectedStatus: '', enabled: true }
+  return { name: '', type: 'HTTP', target: '', intervalSeconds: 60, timeoutMs: '5000', expectedStatus: '', enabled: true, onStatusPage: false }
 }
 
 export function valuesFrom(monitor: Monitor): FormValues {
@@ -56,6 +54,7 @@ export function valuesFrom(monitor: Monitor): FormValues {
     timeoutMs: String(monitor.timeoutMs),
     expectedStatus: monitor.expectedStatus === null ? '' : String(monitor.expectedStatus),
     enabled: monitor.enabled,
+    onStatusPage: monitor.onStatusPage,
   }
 }
 
@@ -65,8 +64,6 @@ function inRange(value: number, min: number, max: number): boolean {
   return Number.isInteger(value) && value >= min && value <= max
 }
 
-// Light checks only, to catch obvious mistakes. The backend accepts any non-blank target,
-// and a target that's wrong in another way shows up as Down when it's checked.
 function targetError(type: MonitorType, target: string): string | undefined {
   if (/\s/.test(target)) return "Target can't contain spaces"
   if (type === 'HTTP' && !/^https?:\/\/[^/]+/i.test(target)) return 'Enter a URL starting with http:// or https://'
@@ -111,7 +108,6 @@ export function validate(values: FormValues): FormErrors {
   return errors
 }
 
-// Only call this after validate() found no errors.
 export function toInput(values: FormValues): MonitorInput {
   const input: MonitorInput = {
     name: values.name.trim(),
@@ -120,8 +116,8 @@ export function toInput(values: FormValues): MonitorInput {
     intervalSeconds: values.intervalSeconds,
     timeoutMs: Number(values.timeoutMs.trim()),
     enabled: values.enabled,
+    onStatusPage: values.onStatusPage,
   }
-  // only HTTP checks use a status code; empty means "any 2xx or 3xx", which is the backend default
   const status = values.expectedStatus.trim()
   if (values.type === 'HTTP' && status !== '') {
     input.expectedStatus = Number(status)

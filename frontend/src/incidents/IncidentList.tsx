@@ -7,18 +7,13 @@ import { formatTime, incidentDuration, regionsText, reopenText } from './format.
 type Props = {
   incidents: Incident[]
   canAcknowledge: boolean
-  // the incidents page names the monitor; the monitor's own page doesn't need to
   showMonitor: boolean
-  // reload the list after an acknowledgement, or after one failed because the incident changed
   onChanged: () => void
-  // shown instead of the list when there are no incidents. It's rendered here, not by the page,
-  // so a message about a failed acknowledgement stays visible when the reload empties the list.
   empty: ReactNode
 }
 
 function acknowledgeMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    // Neutral on purpose: the reload after it may fail, so this can't promise the list is up to date.
     if (error.status === 409 || error.status === 404) {
       return "This incident could not be acknowledged because its state changed or it no longer exists."
     }
@@ -39,7 +34,6 @@ export function IncidentList({ incidents, canAcknowledge, showMonitor, onChanged
       onChanged()
     } catch (error) {
       setMessage(acknowledgeMessage(error))
-      // 409 and 404 mean the incident changed under us, so show what it looks like now
       if (error instanceof ApiError && (error.status === 409 || error.status === 404)) onChanged()
     } finally {
       setBusyId(null)

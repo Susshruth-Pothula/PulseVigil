@@ -87,6 +87,7 @@ describe('toInput', () => {
       intervalSeconds: 60,
       timeoutMs: 3000,
       enabled: true,
+      onStatusPage: false,
     })
   })
 })
@@ -111,6 +112,7 @@ describe('intervals', () => {
       enabled: false,
       createdAt: '2026-11-28T10:00:00Z',
       updatedAt: '2026-11-28T10:00:00Z',
+      onStatusPage: false,
       inMaintenance: false,
     }
     expect(valuesFrom(monitor)).toEqual({
@@ -121,6 +123,7 @@ describe('intervals', () => {
       timeoutMs: '3000',
       expectedStatus: '',
       enabled: false,
+      onStatusPage: false,
     })
   })
 })

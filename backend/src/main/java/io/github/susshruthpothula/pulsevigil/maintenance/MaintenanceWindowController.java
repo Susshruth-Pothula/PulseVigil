@@ -19,7 +19,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-// Viewers can read, only admins can change (the general /api/** rules in SecurityConfig).
 @RestController
 @RequestMapping("/api/maintenance-windows")
 public class MaintenanceWindowController {
@@ -30,7 +29,6 @@ public class MaintenanceWindowController {
         this.service = service;
     }
 
-    /** Newest first. {@code status} is upcoming, active, ended or all; {@code limit} is 1-500. */
     @GetMapping
     public List<MaintenanceWindowResponse> list(
             @RequestParam(defaultValue = "all") String status,

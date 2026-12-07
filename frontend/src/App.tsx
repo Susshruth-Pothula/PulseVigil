@@ -11,6 +11,7 @@ import { LoginPage } from './pages/LoginPage.tsx'
 import { MonitorDetailPage } from './pages/MonitorDetailPage.tsx'
 import { MonitorsPage } from './pages/MonitorsPage.tsx'
 import { NewMonitorPage } from './pages/NewMonitorPage.tsx'
+import { StatusPage } from './pages/StatusPage.tsx'
 
 function App() {
   return (
@@ -18,6 +19,7 @@ function App() {
       <LiveProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/status" element={<StatusPage />} />
           <Route
             element={
               <RequireAuth>

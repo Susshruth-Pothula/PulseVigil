@@ -20,13 +20,10 @@ export function MonitorsPage() {
 
   const [views, setViews] = useState<MonitorView[] | null>(null)
   const [openIncidents, setOpenIncidents] = useState<number | null>(null)
-  // null when it couldn't be loaded
   const [uptime, setUptime] = useState<AllUptime | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  // When each monitor's shown results were requested. A full load that started earlier than a
-  // single monitor's refresh must not put older results back over the newer ones.
   const resultsRequestedAt = useRef(new Map<number, number>())
 
   const reload = useRefreshLoop(
@@ -35,7 +32,6 @@ export function MonitorsPage() {
       try {
         const [loaded, open, loadedUptime] = await Promise.all([
           loadMonitorViews(signal),
-          // the count and uptime are extra: if they fail, the monitors still show
           listIncidents('open', OPEN_COUNT_LIMIT, signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
@@ -70,8 +66,6 @@ export function MonitorsPage() {
     [attempt],
   )
 
-  // A new check result only changes that monitor's row, so only its results are fetched again.
-  // Results that arrive close together are fetched in one go, at most once per MIN_RELOAD_GAP_MS.
   const dirty = useRef(new Set<number>())
   const resultsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const unmounted = useRef(new AbortController())
@@ -99,7 +93,7 @@ export function MonitorsPage() {
       try {
         return { id, results: await recentResults(id, signal) }
       } catch {
-        return null // the next full load will try again
+        return null
       }
     })
     if (signal.aborted) return
@@ -107,7 +101,6 @@ export function MonitorsPage() {
     setViews((previous) =>
       previous?.map((view) => {
         const results = byId.get(view.monitor.id)
-        // a newer request for the same monitor may have answered first
         return results && resultsRequestedAt.current.get(view.monitor.id) === requestedAt
           ? { monitor: view.monitor, results }
           : view
@@ -118,7 +111,6 @@ export function MonitorsPage() {
   useLiveMessages((message) => {
     switch (message.type) {
       case 'check.result':
-        // a monitor that isn't listed yet comes with the full reload after monitor.changed
         if (!views?.some((view) => view.monitor.id === message.monitorId)) return
         dirty.current.add(message.monitorId)
         if (resultsTimer.current === undefined) {
@@ -139,7 +131,6 @@ export function MonitorsPage() {
     setAttempt((n) => n + 1)
   }
 
-  // The heading and layout stay mounted in every state; only the content below them changes.
   return (
     <div className="monitors-page">
       <div className="monitors-main">

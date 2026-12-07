@@ -12,7 +12,8 @@ public interface MonitorRepository extends JpaRepository<Monitor, Long> {
 
     List<Monitor> findByEnabledTrueOrderByIdAsc();
 
-    // SKIP LOCKED lets more than one scheduler run at the same time without taking the same monitor twice.
+    List<Monitor> findByOnStatusPageTrueAndEnabledTrueOrderByIdAsc();
+
     @Query(value = """
             SELECT * FROM monitors
             WHERE enabled AND next_check_at <= :now

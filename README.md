@@ -182,6 +182,7 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | POST | `/api/webhooks` | Add a webhook with `{"name": "Team chat", "url": "https://...", "reminderMinutes": 30}` (201). `reminderMinutes` is optional (5-1440). The response has the signing secret, it's only shown this once |
 | PUT | `/api/webhooks/{id}` | Change a webhook's name, URL, `enabled` or `reminderMinutes`. The secret stays the same |
 | DELETE | `/api/webhooks/{id}` | Delete a webhook (204) |
+| GET | `/api/public/status` | Data for the public status page at `/status`, no login needed. Only monitors with `onStatusPage` set are on it: their name, status, uptime, incident times and the titles and times of their maintenance windows. It's cached for 30 seconds, so a change can take that long to show up |
 | GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
 | POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
 | DELETE | `/api/api-keys/{id}` | Revoke an API key (204) |
