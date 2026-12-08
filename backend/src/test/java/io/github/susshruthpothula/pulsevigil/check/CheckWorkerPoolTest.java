@@ -11,7 +11,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -57,6 +62,9 @@ class CheckWorkerPoolTest {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private MeterRegistry meters;
+
     // results are checked here without touching the database
     @MockitoBean
     private CheckResultService results;
@@ -82,7 +90,8 @@ class CheckWorkerPoolTest {
     @Test
     void regionThatIsNotListedStopsStartup() {
         assertThatThrownBy(() -> new CheckWorkerPool(queue, null, results, new CheckRegions(List.of("eu-test")),
-                "ap-test", 1, Duration.ofMillis(200), Duration.ofMinutes(5)))
+                "ap-test", 1, Duration.ofMillis(200), Duration.ofMinutes(5),
+                new PulsevigilMetrics(new SimpleMeterRegistry())))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("'ap-test' is not in CHECK_REGIONS [eu-test]")
                 .hasMessageContaining("PULSEVIGIL_WORKER_ENABLED=false");
@@ -166,10 +175,12 @@ class CheckWorkerPoolTest {
         Thread.sleep(500);
         assertThat(checker.started).hasSize(2);
         assertThat(redis.opsForList().size(key)).isEqualTo(3);
+        assertThat(busy()).isEqualTo(2);
 
         checker.releaseAll();
         await().atMost(WAIT).until(() -> checker.finished.get() == 5);
         assertThat(checker.maxInFlight.get()).isEqualTo(2);
+        await().atMost(WAIT).until(() -> busy() == 0);
     }
 
     @Test
@@ -192,6 +203,55 @@ class CheckWorkerPoolTest {
 
         assertThat(redis.opsForList().size(key)).isEqualTo(1);
         assertThat(checker.started).isEmpty();
+    }
+
+    @Test
+    void countsChecksByOutcomeAndWhatWasDropped() {
+        checker.releaseAll();
+        checker.failFor(2L);
+        doThrow(new IllegalStateException("database is down"))
+                .when(results).record(argThat(job -> job.monitorId() == 5L), any(), any(), any());
+        double up = count("pulsevigil.checks", "status", "UP");
+        double down = count("pulsevigil.checks", "status", "DOWN");
+        double stale = count("pulsevigil.checks.dropped", "reason", "stale");
+        double unreadable = count("pulsevigil.checks.dropped", "reason", "unreadable");
+        double error = count("pulsevigil.checks.dropped", "reason", "error");
+        double unsaved = count("pulsevigil.checks.dropped", "reason", "unsaved");
+        long timed = durations();
+
+        queue.pushAll(REGION, jobs(1, 2, 5));
+        queue.pushAll(REGION, List.of(job(3, Instant.now().minus(Duration.ofMinutes(10)))));
+        queue.pushAll(REGION, List.of(new CheckJob(4, MonitorType.TCP, "db.example.com:5432", 5000, null,
+                Instant.now())));
+        redis.opsForList().leftPush(key, "not a job");
+
+        await().atMost(WAIT).until(() -> count("pulsevigil.checks.dropped", "reason", "unreadable") > unreadable
+                && count("pulsevigil.checks.dropped", "reason", "unsaved") > unsaved
+                && count("pulsevigil.checks.dropped", "reason", "error") > error
+                && count("pulsevigil.checks.dropped", "reason", "stale") > stale
+                && count("pulsevigil.checks", "status", "UP") - up == 2);
+        assertThat(count("pulsevigil.checks", "status", "UP") - up).isEqualTo(2);
+        assertThat(count("pulsevigil.checks", "status", "DOWN") - down).isEqualTo(1);
+        assertThat(count("pulsevigil.checks.dropped", "reason", "stale") - stale).isEqualTo(1);
+        assertThat(count("pulsevigil.checks.dropped", "reason", "unreadable") - unreadable).isEqualTo(1);
+        assertThat(count("pulsevigil.checks.dropped", "reason", "error") - error).isEqualTo(1);
+        assertThat(count("pulsevigil.checks.dropped", "reason", "unsaved") - unsaved).isEqualTo(1);
+        assertThat(durations() - timed).isEqualTo(3);
+        assertThat(meters.find("pulsevigil.checks").tags("region", REGION, "type", "HTTP").counters()).isNotEmpty();
+    }
+
+    private double count(String name, String key, String value) {
+        return meters.find(name).tags("region", REGION, key, value).counters().stream()
+                .mapToDouble(Counter::count).sum();
+    }
+
+    private long durations() {
+        return meters.find("pulsevigil.check.duration").tags("region", REGION).timers().stream()
+                .mapToLong(Timer::count).sum();
+    }
+
+    private double busy() {
+        return meters.get("pulsevigil.workers.busy").tag("region", REGION).gauge().value();
     }
 
     private static List<CheckJob> jobs(long... monitorIds) {

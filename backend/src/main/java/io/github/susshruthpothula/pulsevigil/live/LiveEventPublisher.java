@@ -78,7 +78,7 @@ public class LiveEventPublisher implements DisposableBean {
         }
     }
 
-    long droppedEvents() {
+    public long droppedEvents() {
         return droppedEvents.get();
     }
 

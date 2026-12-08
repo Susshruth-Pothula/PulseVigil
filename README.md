@@ -73,9 +73,9 @@ The first run takes a while because Maven downloads the dependencies. Flyway cre
 
 ### 5. Check that it's running
 ```bash
-curl http://localhost:8080/actuator/health
+curl http://localhost:8081/actuator/health
 ```
-The response should contain `"status":"UP"`.
+The response should contain `"status":"UP"`. Health and metrics have their own port (8081), the API stays on 8080.
 
 Everything under `/api` needs a login. Log in with the admin password and copy the `token` from the response:
 ```bash
@@ -106,7 +106,7 @@ npm run dev
 ```
 Then open http://localhost:5173 and log in as `admin`.
 
-The Vite dev server passes `/api` and `/actuator` requests on to the backend at `http://localhost:8080`, so there's no CORS setup to do. If your backend runs somewhere else, set `BACKEND_URL` before `npm run dev`.
+The Vite dev server passes `/api` and `/ws` requests on to the backend at `http://localhost:8080`, so there's no CORS setup to do. If your backend runs somewhere else, set `BACKEND_URL` before `npm run dev`.
 
 What's in the dashboard so far:
 - The monitor list, with each monitor's status, its last 30 checks and how many of them were up
@@ -130,6 +130,7 @@ A few things to know:
 - **`DB_NAME`, `DB_USER` and `DB_PASSWORD` are only used when the database volume is created for the first time.** Changing them later doesn't change an existing database. To start over with new values, run `docker compose down -v`, which deletes the volume and all its data, then `docker compose up -d --wait` again.
 - If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
 - **`ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` only matter on the first start**, when there are no users yet. To set a new admin password later, see Troubleshooting.
+- **`MANAGEMENT_PORT` (default `8081`) serves health and metrics.** Only Prometheus needs to reach it. Don't open it to the internet.
 - **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
 - **How long data is kept:** raw check results 7 days, hourly rollups (checks, up checks and response times per monitor, region and hour) 90 days, daily rollups indefinitely. The backend deletes old data once an hour; the settings are `pulsevigil.retention.*` in `application.yml`. Raw results have to be kept at least 3 days and hourly rollups at least 4, otherwise the backend doesn't start: the rollups are recalculated over the last 2 or 3 days, and recalculating over deleted results would delete those rollups too.
 
@@ -271,6 +272,28 @@ The body has the event, `occurredAt` and the whole incident as it is at that mom
 **Duplicates and stale alerts:** alerts for one incident and webhook go out oldest first. An alert is skipped if a newer one for that incident already arrived and a reminder is skipped if the incident was acknowledged or resolved in the meantime. In rare cases a request arrives twice. The `X-PulseVigil-Delivery` value is the same both times, so receivers can drop the second one.
 
 **Security:** private and loopback addresses are refused unless `WEBHOOK_ALLOW_PRIVATE=true`. Cloud metadata and other reserved addresses are always refused. The address is checked every time a request goes out, after the hostname is looked up, so a DNS change can't sneak past it.
+
+## Metrics
+The backend and the agents serve Prometheus metrics at `http://localhost:8081/actuator/prometheus`, on the management port and not the API's. There's no login on that port, so keep it inside your own network. Asking for metrics on the API port is always refused, even if the management port gets set to the API's by mistake.
+
+Labels never contain monitor names or ids. A monitor can be private and the number of series shouldn't grow with every monitor you add. Next to the standard JVM, HTTP, database pool and Redis metrics there are these:
+
+| Metric | What it counts |
+|---|---|
+| `pulsevigil_checks_total` | Checks that finished as UP or DOWN, by `region`, `type` and `status` |
+| `pulsevigil_check_duration_seconds` | How long checks took, by `region` and `type` (histogram) |
+| `pulsevigil_checks_dropped_total` | Checks that never ran or whose result was lost, by `region` and `reason`: `stale` (waited too long in the queue), `unreadable`, `error` (the checker itself broke) or `unsaved` (ran but couldn't be saved, so it's in `pulsevigil_checks_total` too) |
+| `pulsevigil_checks_queued_total` | Checks the scheduler queued, by `region` |
+| `pulsevigil_check_queue_length` | Checks waiting in each region's queue right now |
+| `pulsevigil_workers_busy` | Checks an agent is running right now, by `region` |
+| `pulsevigil_incident_changes_total` | Incidents `opened`, `reopened`, `resolved` or held back by maintenance (`suppressed`) |
+| `pulsevigil_incidents_open` | Open incidents right now |
+| `pulsevigil_incident_evaluation_seconds` | How long one round over all monitors took |
+| `pulsevigil_webhook_deliveries_total` | Delivery attempts by `outcome`: `sent`, `retry` (failed and will be tried again) or `failed` (failed for good, including a disabled webhook). A delivery that fails twice and then gets through counts 2 retries and 1 sent. Alerts skipped because they're out of date aren't attempts, so they aren't counted |
+| `pulsevigil_webhook_delivery_seconds` | How long sending one webhook request took |
+| `pulsevigil_webhook_deliveries_pending` | Deliveries waiting to be sent |
+| `pulsevigil_live_connections` | Open live dashboard connections on this instance |
+| `pulsevigil_live_events_dropped_total` | Live events dropped because too many were waiting |
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))

@@ -1,11 +1,14 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
+import io.micrometer.core.instrument.Gauge;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +39,8 @@ public class CheckWorkerPool implements SmartLifecycle {
     private final Duration pollTimeout;
     private final Duration maxJobAge;
     private final Semaphore slots;
+    private final PulsevigilMetrics metrics;
+    private final AtomicInteger busy = new AtomicInteger();
 
     private volatile boolean running;
     private Thread dispatcher;
@@ -45,7 +50,8 @@ public class CheckWorkerPool implements SmartLifecycle {
                            @Value("${pulsevigil.worker.region}") String region,
                            @Value("${pulsevigil.worker.concurrency}") int concurrency,
                            @Value("${pulsevigil.worker.poll-timeout}") Duration pollTimeout,
-                           @Value("${pulsevigil.worker.max-job-age}") Duration maxJobAge) {
+                           @Value("${pulsevigil.worker.max-job-age}") Duration maxJobAge,
+                           PulsevigilMetrics metrics) {
         this.queue = queue;
         this.runner = runner;
         this.results = results;
@@ -58,6 +64,11 @@ public class CheckWorkerPool implements SmartLifecycle {
         this.pollTimeout = pollTimeout;
         this.maxJobAge = maxJobAge;
         this.slots = new Semaphore(concurrency);
+        this.metrics = metrics;
+        Gauge.builder("pulsevigil.workers.busy", busy, AtomicInteger::get)
+                .description("Checks running right now")
+                .tag("region", this.region)
+                .register(metrics.registry());
     }
 
     @Override
@@ -109,6 +120,7 @@ public class CheckWorkerPool implements SmartLifecycle {
                 if (job.isPresent() && isStale(job.get())) {
                     log.debug("Dropping the check for monitor {} queued at {}, it's too old",
                             job.get().monitorId(), job.get().scheduledAt());
+                    metrics.checkDropped(region, PulsevigilMetrics.DropReason.STALE);
                 } else if (job.isPresent()) {
                     executor.execute(() -> runAndFreeSlot(job.get()));
                     handedOff = true;
@@ -127,6 +139,7 @@ public class CheckWorkerPool implements SmartLifecycle {
     }
 
     private void runAndFreeSlot(CheckJob job) {
+        busy.incrementAndGet();
         try {
             Instant checkedAt = Instant.now();
             CheckOutcome outcome;
@@ -134,15 +147,19 @@ public class CheckWorkerPool implements SmartLifecycle {
                 outcome = runner.run(job);
             } catch (RuntimeException e) {
                 log.warn("Check for monitor {} failed to run: {}", job.monitorId(), e.getMessage());
+                metrics.checkDropped(region, PulsevigilMetrics.DropReason.ERROR);
                 return;
             }
+            metrics.checkCompleted(region, job.type(), outcome.status(), outcome.responseTimeMs());
             log.debug("Monitor {} is {} ({} ms)", job.monitorId(), outcome.status(), outcome.responseTimeMs());
             try {
                 results.record(job, region, checkedAt, outcome);
             } catch (RuntimeException e) {
                 log.warn("Could not save the result for monitor {}: {}", job.monitorId(), e.getMessage());
+                metrics.checkDropped(region, PulsevigilMetrics.DropReason.UNSAVED);
             }
         } finally {
+            busy.decrementAndGet();
             slots.release();
         }
     }

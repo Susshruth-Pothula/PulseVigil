@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
+    long countByResolvedAtIsNull();
+
     List<Incident> findByMonitorIdInAndResolvedAtIsNull(Collection<Long> monitorIds);
 
     @Query("""

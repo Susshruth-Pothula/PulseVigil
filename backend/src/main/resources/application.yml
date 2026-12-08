@@ -115,7 +115,13 @@ server:
   port: ${SERVER_PORT:8080}
 
 management:
+  server:
+    # health, info and metrics are served on this port, not the API's. Don't make it reachable from outside.
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: pulsevigil

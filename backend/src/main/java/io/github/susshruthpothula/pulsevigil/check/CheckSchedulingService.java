@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import java.time.Instant;
@@ -15,13 +16,16 @@ public class CheckSchedulingService {
     private final CheckQueue queue;
     private final CheckRegions regions;
     private final int batchSize;
+    private final PulsevigilMetrics metrics;
 
     public CheckSchedulingService(MonitorRepository monitors, CheckQueue queue, CheckRegions regions,
-                                  @Value("${pulsevigil.scheduler.batch-size}") int batchSize) {
+                                  @Value("${pulsevigil.scheduler.batch-size}") int batchSize,
+                                  PulsevigilMetrics metrics) {
         this.monitors = monitors;
         this.queue = queue;
         this.regions = regions;
         this.batchSize = batchSize;
+        this.metrics = metrics;
     }
 
     /**
@@ -35,6 +39,9 @@ public class CheckSchedulingService {
         List<CheckJob> jobs = due.stream().map(monitor -> CheckJob.from(monitor, now)).toList();
         for (String region : regions.all()) {
             queue.pushAll(region, jobs);
+            if (!jobs.isEmpty()) {
+                metrics.checksQueued(region, jobs.size());
+            }
         }
         for (Monitor monitor : due) {
             monitor.scheduleNext(nextCheckAt(monitor.getNextCheckAt(), monitor.getIntervalSeconds(), now));

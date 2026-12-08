@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.incident;
 
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import java.time.Instant;
@@ -20,18 +21,24 @@ public class IncidentDetector {
 
     private final MonitorRepository monitors;
     private final IncidentService incidents;
+    private final PulsevigilMetrics metrics;
 
-    public IncidentDetector(MonitorRepository monitors, IncidentService incidents) {
+    public IncidentDetector(MonitorRepository monitors, IncidentService incidents, PulsevigilMetrics metrics) {
         this.monitors = monitors;
         this.incidents = incidents;
+        this.metrics = metrics;
     }
 
     @Scheduled(fixedDelayString = "${pulsevigil.incidents.evaluate-interval-ms}")
     public void evaluateAll() {
+        metrics.incidentEvaluation().record(this::evaluateRound);
+    }
+
+    private void evaluateRound() {
         Instant now = Instant.now();
         for (Monitor monitor : monitors.findByEnabledTrueOrderByIdAsc()) {
             try {
-                incidents.evaluate(monitor, now);
+                count(incidents.evaluate(monitor, now));
             } catch (RuntimeException e) {
                 if (isDuplicateOpenIncident(e)) {
                     log.debug("Incident for monitor {} was already opened elsewhere", monitor.getId());
@@ -42,6 +49,17 @@ public class IncidentDetector {
                     continue;
                 }
                 log.warn("Could not evaluate incidents for monitor {}: {}", monitor.getId(), e.getMessage());
+            }
+        }
+    }
+
+    private void count(IncidentService.Change change) {
+        switch (change) {
+            case OPENED -> metrics.incidentChanged(PulsevigilMetrics.IncidentChange.OPENED);
+            case REOPENED -> metrics.incidentChanged(PulsevigilMetrics.IncidentChange.REOPENED);
+            case RESOLVED -> metrics.incidentChanged(PulsevigilMetrics.IncidentChange.RESOLVED);
+            case SUPPRESSED -> metrics.incidentChanged(PulsevigilMetrics.IncidentChange.SUPPRESSED);
+            case NONE -> {
             }
         }
     }

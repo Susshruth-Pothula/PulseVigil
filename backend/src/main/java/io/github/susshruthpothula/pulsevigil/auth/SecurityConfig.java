@@ -2,6 +2,8 @@ package io.github.susshruthpothula.pulsevigil.auth;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import io.github.susshruthpothula.pulsevigil.live.LiveUpdatesConfig;
+import io.github.susshruthpothula.pulsevigil.metrics.ManagementPort;
+import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -11,6 +13,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -46,7 +49,8 @@ public class SecurityConfig {
     static final int MIN_SECRET_BYTES = 32;
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ApiKeyService apiKeys) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ApiKeyService apiKeys,
+                                            ObjectProvider<ManagementPort> managementPort) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .httpBasic(basic -> basic.disable())
@@ -54,6 +58,9 @@ public class SecurityConfig {
                 .logout(logout -> logout.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/actuator/prometheus", "/actuator/prometheus/**")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                isManagementRequest(managementPort.getIfAvailable(), context.getRequest())))
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/error").permitAll()
                         .requestMatchers("/api/auth/**").authenticated()
@@ -68,6 +75,10 @@ public class SecurityConfig {
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeys), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    static boolean isManagementRequest(ManagementPort managementPort, HttpServletRequest request) {
+        return managementPort != null && managementPort.isManagementRequest(request);
     }
 
     static AuthorizationManager<RequestAuthorizationContext> adminLoggedInWithPassword() {

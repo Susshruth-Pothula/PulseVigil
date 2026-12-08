@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, Long> {
 
+    long countByStatus(WebhookDelivery.Status status);
+
     /**
      * Waiting deliveries whose time has come, earliest first. SKIP LOCKED: rows another instance is claiming
      * right now are left to it. Tests that run "in the past" never pick up real rows, those are due later.

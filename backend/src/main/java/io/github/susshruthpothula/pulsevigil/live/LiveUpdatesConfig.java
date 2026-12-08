@@ -1,5 +1,7 @@
 package io.github.susshruthpothula.pulsevigil.live;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -74,6 +76,13 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
     LiveUpdatesHandler liveUpdatesHandler() {
         return new LiveUpdatesHandler(jwtDecoder, jsonMapper, authTimeout, sendBufferLimit, sendTimeLimit,
                 Clock.systemUTC());
+    }
+
+    @Bean
+    MeterBinder liveConnectionsMetric(LiveUpdatesHandler handler) {
+        return registry -> Gauge.builder("pulsevigil.live.connections", handler, LiveUpdatesHandler::openConnections)
+                .description("Open live dashboard connections on this instance")
+                .register(registry);
     }
 
     @Override

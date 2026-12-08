@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.check;
 
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -19,12 +20,19 @@ public class CheckQueue {
     private final StringRedisTemplate redis;
     private final JsonMapper jsonMapper;
     private final String keyPrefix;
+    private final PulsevigilMetrics metrics;
 
     public CheckQueue(StringRedisTemplate redis, JsonMapper jsonMapper,
-                      @Value("${pulsevigil.queue.key}") String keyPrefix) {
+                      @Value("${pulsevigil.queue.key}") String keyPrefix, PulsevigilMetrics metrics) {
         this.redis = redis;
         this.jsonMapper = jsonMapper;
         this.keyPrefix = keyPrefix;
+        this.metrics = metrics;
+    }
+
+    public long length(String region) {
+        Long size = redis.opsForList().size(keyFor(region));
+        return size == null ? 0 : size;
     }
 
     /** Each region has its own list, so a check queued for one region is only run by that region's agents. */
@@ -53,6 +61,7 @@ public class CheckQueue {
             return Optional.of(jsonMapper.readValue(value, CheckJob.class));
         } catch (JacksonException e) {
             log.warn("Dropping a job that could not be read: {}", value);
+            metrics.checkDropped(region, PulsevigilMetrics.DropReason.UNREADABLE);
             return Optional.empty();
         }
     }

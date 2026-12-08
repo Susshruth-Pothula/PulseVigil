@@ -115,11 +115,6 @@ class LoginFlowTest {
                 .andExpect(status().isForbidden());
     }
 
-    @Test
-    void healthCheckStaysOpen() throws Exception {
-        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
-    }
-
     private String login(String username, String password) throws Exception {
         String body = mvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

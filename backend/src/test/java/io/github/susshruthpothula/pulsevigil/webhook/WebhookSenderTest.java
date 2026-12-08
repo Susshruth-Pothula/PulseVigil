@@ -8,9 +8,11 @@ import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindow;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -64,6 +66,7 @@ class WebhookSenderTest {
     private Incident incident;
     private Webhook webhook;
     private WebhookSender sender;
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     record Received(Headers headers, String body) {
     }
@@ -124,6 +127,8 @@ class WebhookSenderTest {
         assertThat(saved.getStatus()).isEqualTo(WebhookDelivery.Status.SENT);
         assertThat(saved.getAttempts()).isEqualTo(1);
         assertThat(saved.getResponseStatus()).isEqualTo(200);
+        assertThat(attempts("sent")).isEqualTo(1);
+        assertThat(meters.get("pulsevigil.webhook.delivery").timer().count()).isEqualTo(1);
         assertThat(saved.getError()).isNull();
         assertThat(saved.getLastAttemptAt()).isEqualTo(NOW);
         assertThat(saved.getNextAttemptAt()).isNull();
@@ -163,6 +168,8 @@ class WebhookSenderTest {
         assertThat(waiting.getResponseStatus()).isEqualTo(500);
         assertThat(waiting.getError()).isEqualTo("HTTP 500");
         assertThat(waiting.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(30));
+        assertThat(attempts("retry")).isEqualTo(1);
+        assertThat(attempts("failed")).isZero();
 
         // not due yet
         assertThat(sender.sendPending(NOW.plusSeconds(29))).isZero();
@@ -220,6 +227,8 @@ class WebhookSenderTest {
         assertThat(reload(notFound).getNextAttemptAt()).isNull();
         assertThat(reload(redirected).getStatus()).isEqualTo(WebhookDelivery.Status.FAILED);
         assertThat(reload(redirected).getError()).isEqualTo("HTTP 302");
+        assertThat(attempts("failed")).isEqualTo(2);
+        assertThat(attempts("retry")).isZero();
         assertThat(received).hasSize(2);
     }
 
@@ -296,6 +305,8 @@ class WebhookSenderTest {
         assertThat(reload(delivery).getStatus()).isEqualTo(WebhookDelivery.Status.FAILED);
         assertThat(reload(delivery).getError()).isEqualTo("Webhook is disabled");
         assertThat(received).isEmpty();
+        assertThat(attempts("failed")).isEqualTo(1);
+        assertThat(meters.find("pulsevigil.webhook.delivery").timer()).isNull();
     }
 
     // "opened" kept failing and "resolved" got through meanwhile. Sending "opened" now would make it look down
@@ -315,6 +326,9 @@ class WebhookSenderTest {
         assertThat(reload(opened).getError())
                 .isEqualTo("Superseded by a newer alert for this incident that was already sent");
         assertThat(received).extracting(Received::body).containsExactly(body("opened"), body("resolved"));
+        assertThat(attempts("retry")).isEqualTo(1);
+        assertThat(attempts("sent")).isEqualTo(1);
+        assertThat(attempts("failed")).isZero();
     }
 
     // "resolved" was refused for good, so the receiver has nothing newer. "opened" is still worth getting through.
@@ -534,7 +548,7 @@ class WebhookSenderTest {
         sender.close();
         // one at a time, so the order of the requests shows the order they were taken in
         sender = new WebhookSender(deliveries, webhooks, incidents, maintenance, transactionManager, 1,
-                Duration.ofMinutes(5), client(true), policy());
+                Duration.ofMinutes(5), client(true), policy(), new PulsevigilMetrics(meters));
 
         sender.sendPending(NOW);
         sender.sendPending(NOW);
@@ -542,9 +556,14 @@ class WebhookSenderTest {
         assertThat(received).extracting(Received::body).containsExactly("{\"n\":1}", "{\"n\":2}");
     }
 
+    private double attempts(String outcome) {
+        var counter = meters.find("pulsevigil.webhook.deliveries").tag("outcome", outcome).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
     private WebhookSender sender(boolean allowPrivate) {
         return new WebhookSender(deliveries, webhooks, incidents, maintenance, transactionManager, 20,
-                Duration.ofMinutes(5), client(allowPrivate), policy());
+                Duration.ofMinutes(5), client(allowPrivate), policy(), new PulsevigilMetrics(meters));
     }
 
     private static WebhookHttpClient client(boolean allowPrivate) {

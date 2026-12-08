@@ -3,6 +3,7 @@ package io.github.susshruthpothula.pulsevigil.webhook;
 import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentRepository;
 import io.github.susshruthpothula.pulsevigil.maintenance.MaintenanceWindowRepository;
+import io.github.susshruthpothula.pulsevigil.metrics.PulsevigilMetrics;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -68,6 +69,7 @@ public class WebhookSender {
     private final TransactionTemplate transaction;
     private final int batchSize;
     private final Duration stuckAfter;
+    private final PulsevigilMetrics metrics;
 
     @Autowired
     public WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks,
@@ -81,15 +83,18 @@ public class WebhookSender {
                          @Value("${pulsevigil.webhooks.retry.max-attempts}") int maxAttempts,
                          @Value("${pulsevigil.webhooks.retry.initial-delay}") Duration initialDelay,
                          @Value("${pulsevigil.webhooks.retry.multiplier}") double multiplier,
-                         @Value("${pulsevigil.webhooks.retry.max-delay}") Duration maxDelay) {
+                         @Value("${pulsevigil.webhooks.retry.max-delay}") Duration maxDelay,
+                         PulsevigilMetrics metrics) {
         this(deliveries, webhooks, incidents, maintenance, transactionManager, batchSize, stuckAfter,
                 new WebhookHttpClient(connectTimeout, requestTimeout, allowPrivate),
-                new WebhookRetryPolicy(maxAttempts, initialDelay, multiplier, maxDelay));
+                new WebhookRetryPolicy(maxAttempts, initialDelay, multiplier, maxDelay), metrics);
     }
 
     WebhookSender(WebhookDeliveryRepository deliveries, WebhookRepository webhooks, IncidentRepository incidents,
                   MaintenanceWindowRepository maintenance, PlatformTransactionManager transactionManager,
-                  int batchSize, Duration stuckAfter, WebhookHttpClient client, WebhookRetryPolicy retryPolicy) {
+                  int batchSize, Duration stuckAfter, WebhookHttpClient client, WebhookRetryPolicy retryPolicy,
+                  PulsevigilMetrics metrics) {
+        this.metrics = metrics;
         this.deliveries = deliveries;
         this.webhooks = webhooks;
         this.incidents = incidents;
@@ -155,15 +160,19 @@ public class WebhookSender {
         String skipReason = reasonToSkip(webhook.get(), delivery, now);
         if (skipReason != null) {
             save(id, attempt -> attempt.markFailed(null, skipReason));
+            if (!webhook.get().isEnabled()) {
+                metrics.webhookAttempt(PulsevigilMetrics.WebhookOutcome.FAILED);
+            }
             log.info("Did not send {} for incident {} to webhook {} ({}): {}", delivery.getEvent(),
                     delivery.getIncidentId(), webhook.get().getId(), webhook.get().getName(), skipReason);
             return;
         }
 
-        Result result = send(webhook.get(), delivery);
+        Result result = metrics.webhookDelivery().record(() -> send(webhook.get(), delivery));
         int attempts = delivery.getAttempts();
         if (result.error() == null) {
             save(id, attempt -> attempt.markSent(result.status()));
+            metrics.webhookAttempt(PulsevigilMetrics.WebhookOutcome.SENT);
             log.info("Sent {} for incident {} to webhook {} ({})", delivery.getEvent(), delivery.getIncidentId(),
                     webhook.get().getId(), webhook.get().getName());
             return;
@@ -174,6 +183,7 @@ public class WebhookSender {
         // never the URL in logs or errors, it can have a token in it
         if (retryAt.isPresent()) {
             save(id, attempt -> attempt.retryAt(retryAt.get(), result.status(), result.error()));
+            metrics.webhookAttempt(PulsevigilMetrics.WebhookOutcome.RETRY);
             log.warn("Webhook {} ({}) failed for {} of incident {}: {}, retrying in {} (attempt {} of {})",
                     webhook.get().getId(), webhook.get().getName(), delivery.getEvent(), delivery.getIncidentId(),
                     result.error(), readable(Duration.between(now, retryAt.get())), attempts,
@@ -183,6 +193,7 @@ public class WebhookSender {
                     ? result.error() + " (gave up after " + attempts + " attempts)"
                     : result.error();
             save(id, attempt -> attempt.markFailed(result.status(), error));
+            metrics.webhookAttempt(PulsevigilMetrics.WebhookOutcome.FAILED);
             log.warn("Webhook {} ({}) failed for {} of incident {}: {}", webhook.get().getId(),
                     webhook.get().getName(), delivery.getEvent(), delivery.getIncidentId(), error);
         }

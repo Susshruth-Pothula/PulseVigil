@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,9 @@ class CheckSchedulingServiceTest {
     @Autowired
     private JsonMapper jsonMapper;
 
+    @Autowired
+    private MeterRegistry meters;
+
     private final List<Monitor> created = new ArrayList<>();
 
     @BeforeEach
@@ -76,10 +80,20 @@ class CheckSchedulingServiceTest {
         save("Due", true, NOW.minusSeconds(10));
         save("Late", true, NOW.minusSeconds(3600));
 
+        double euBefore = queued(EU);
+        double usBefore = queued(US);
+
         schedulingService.queueDueChecks(NOW);
 
         assertThat(queuedJobs(EU)).hasSize(2);
         assertThat(queuedJobs(US)).containsExactlyElementsOf(queuedJobs(EU));
+        assertThat(queued(EU) - euBefore).isEqualTo(2);
+        assertThat(queued(US) - usBefore).isEqualTo(2);
+    }
+
+    private double queued(String region) {
+        var counter = meters.find("pulsevigil.checks.queued").tag("region", region).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test
