@@ -45,7 +45,7 @@ cp .env.example .env
 ```
 On Windows PowerShell: `Copy-Item .env.example .env`
 
-The defaults work as they are, so you only need to edit `.env` if you want different values. `.env` is gitignored.
+The defaults work as they are, so you only need to edit `.env` if you want different values. They're local development values, not real credentials. `.env` is gitignored.
 
 ### 3. Start PostgreSQL and Redis
 ```bash
@@ -128,11 +128,14 @@ A few things to know:
   ```
   or with `export DB_PASSWORD=your-password` in bash, or in your IDE's run configuration.
 - **`DB_NAME`, `DB_USER` and `DB_PASSWORD` are only used when the database volume is created for the first time.** Changing them later doesn't change an existing database. To start over with new values, run `docker compose down -v`, which deletes the volume and all its data, then `docker compose up -d --wait` again.
-- If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
+- **`DB_URL`, `REDIS_HOST` and `REDIS_PORT` are only read by the backend.** Compose uses `DB_NAME`, `DB_USER` and `DB_PASSWORD` to create the database and the backend uses `DB_URL`, `DB_USER` and `DB_PASSWORD` to connect to it. If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
+- **`SERVER_PORT` (default `8080`) is the API port.**
 - **`ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` only matter on the first start**, when there are no users yet. To set a new admin password later, see Troubleshooting.
 - **`MANAGEMENT_PORT` (default `8081`) serves health and metrics.** Only Prometheus needs to reach it. Don't open it to the internet.
 - **`GRAFANA_ADMIN_PASSWORD` is needed for Grafana**, see Watching it with Prometheus and Grafana below.
 - **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
+- **`LIVE_ALLOWED_ORIGINS` lists other sites that may open the live connection** (`/ws/updates`), comma separated and without wildcards. Empty means only the dashboard's own origin.
+- **`STATUS_PAGE_TITLE` (default `Status`) is the heading of the public status page.**
 - **How long data is kept:** raw check results 7 days, hourly rollups (checks, up checks and response times per monitor, region and hour) 90 days, daily rollups indefinitely. The backend deletes old data once an hour; the settings are `pulsevigil.retention.*` in `application.yml`. Raw results have to be kept at least 3 days and hourly rollups at least 4, otherwise the backend doesn't start: the rollups are recalculated over the last 2 or 3 days, and recalculating over deleted results would delete those rollups too.
 
 ### Troubleshooting
@@ -273,6 +276,9 @@ The body has the event, `occurredAt` and the whole incident as it is at that mom
 **Duplicates and stale alerts:** alerts for one incident and webhook go out oldest first. An alert is skipped if a newer one for that incident already arrived and a reminder is skipped if the incident was acknowledged or resolved in the meantime. In rare cases a request arrives twice. The `X-PulseVigil-Delivery` value is the same both times, so receivers can drop the second one.
 
 **Security:** private and loopback addresses are refused unless `WEBHOOK_ALLOW_PRIVATE=true`. Cloud metadata and other reserved addresses are always refused. The address is checked every time a request goes out, after the hostname is looked up, so a DNS change can't sneak past it.
+
+## Logs
+When you run the backend with `mvnw` the logs are normal readable text. In Docker (the agents for now) every log line is one JSON object in the ECS format, so a log tool like Loki or Elasticsearch can read it without any parsing rules. Every line has a `region` field, so with three agents writing at the same time you can still tell which one wrote what. You can switch it yourself with `LOG_FORMAT`: `ecs` for JSON, empty for plain text. `docker compose logs -f agent-us-east` shows one agent's logs.
 
 ## Metrics
 The backend and the agents serve Prometheus metrics at `http://localhost:8081/actuator/prometheus`, on the management port and not the API's. There's no login on that port, so keep it inside your own network. Asking for metrics on the API port is always refused, even if the management port gets set to the API's by mistake.

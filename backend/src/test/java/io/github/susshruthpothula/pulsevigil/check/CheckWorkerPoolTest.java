@@ -65,7 +65,6 @@ class CheckWorkerPoolTest {
     @Autowired
     private MeterRegistry meters;
 
-    // results are checked here without touching the database
     @MockitoBean
     private CheckResultService results;
 
@@ -144,7 +143,6 @@ class CheckWorkerPoolTest {
         queue.pushAll(REGION, jobs(2));
 
         await().atMost(WAIT).until(() -> checker.finished.get() == 1);
-        // a few more poll rounds, in case the pool would wrongly read the other list
         Thread.sleep(500);
         assertThat(checker.started).containsExactly(2L);
         assertThat(redis.opsForList().size(queue.keyFor(OTHER_REGION))).isEqualTo(1);
@@ -158,7 +156,6 @@ class CheckWorkerPoolTest {
         queue.pushAll(REGION, jobs(2));
 
         await().atMost(WAIT).until(() -> checker.finished.get() == 1);
-        // the fresh job after it still gets saved, the old one never does
         verify(results, timeout(WAIT.toMillis())).record(argThat(job -> job.monitorId() == 2L), any(), any(), any());
         Thread.sleep(500);
         assertThat(checker.started).containsExactly(2L);
@@ -171,7 +168,6 @@ class CheckWorkerPoolTest {
         queue.pushAll(REGION, jobs(1, 2, 3, 4, 5));
 
         await().atMost(WAIT).until(() -> checker.started.size() == 2);
-        // give the dispatcher time to take more jobs if it wrongly would
         Thread.sleep(500);
         assertThat(checker.started).hasSize(2);
         assertThat(redis.opsForList().size(key)).isEqualTo(3);
@@ -263,10 +259,6 @@ class CheckWorkerPoolTest {
         return new CheckJob(monitorId, MonitorType.HTTP, "https://example.com", 5000, 200, scheduledAt);
     }
 
-    /**
-     * Gives the pool a runner that only knows the recording checker. The checker is not a bean itself,
-     * so it doesn't clash with the real checkers for the same type.
-     */
     @TestConfiguration
     static class TestCheckerConfig {
 
@@ -279,7 +271,6 @@ class CheckWorkerPoolTest {
         }
     }
 
-    /** Records what ran and can hold checks open, so the test can see how many run at once. */
     static class RecordingChecker implements Checker {
 
         final Set<Long> started = ConcurrentHashMap.newKeySet();

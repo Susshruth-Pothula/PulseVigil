@@ -23,14 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-/**
- * The reminder rule: an open, unacknowledged incident gets a reminder once {@code reminder_minutes} have passed
- * since the newer of (opened/reopened, newest delivery to that webhook), and never while one is still waiting.
- */
 @SpringBootTest
 class WebhookReminderTest {
 
-    // far in the past, so incidents in a local dev database are never due here
     private static final Instant NOW = Instant.parse("2000-01-01T12:00:00Z");
     private static final int EVERY_30 = 30;
 
@@ -124,7 +119,6 @@ class WebhookReminderTest {
         assertThat(reminders()).hasSize(2);
     }
 
-    // a receiver that's down must not get a new delivery every minute
     @Test
     void aFailedReminderAlsoWaitsAFullInterval() {
         Incident incident = openIncident(minutesAgo(90));
@@ -143,7 +137,6 @@ class WebhookReminderTest {
     @Test
     void nothingWhileADeliveryIsStillWaiting() {
         Incident incident = openIncident(minutesAgo(90));
-        // an old alert that hasn't gone out yet, e.g. the receiver is slow
         deliveries.save(new WebhookDelivery(webhook.getId(), incident.getId(), WebhookEvent.OPENED, "{}",
                 minutesAgo(90)));
 
@@ -216,7 +209,6 @@ class WebhookReminderTest {
         assertThat(reminders()).hasSize(1);
     }
 
-    // two instances running the job at the same moment still add one reminder
     @Test
     void concurrentRunsAddOneReminder() throws Exception {
         openIncident(minutesAgo(90));
@@ -250,7 +242,6 @@ class WebhookReminderTest {
         alerts.queueDueReminders(windowEnd.minusSeconds(1));
         assertThat(reminders()).isEmpty();
 
-        // due again from the moment the window ends
         alerts.queueDueReminders(windowEnd);
         assertThat(reminders()).hasSize(1);
     }

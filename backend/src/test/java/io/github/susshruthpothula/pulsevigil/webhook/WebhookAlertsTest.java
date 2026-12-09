@@ -29,11 +29,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// Incidents opened, reopened and resolved by the real IncidentService queue deliveries in the same transaction.
 @SpringBootTest(properties = "pulsevigil.regions=eu-test,us-test")
 class WebhookAlertsTest {
 
-    // far in the past, so a running backend's sender never picks these rows up (it only takes rows up to now)
     private static final Instant NOW = Instant.parse("2000-01-01T12:00:00Z");
 
     @Autowired
@@ -74,7 +72,6 @@ class WebhookAlertsTest {
 
     @AfterEach
     void tearDown() {
-        // incidents, results and deliveries go with the monitor and webhooks through ON DELETE CASCADE
         monitors.deleteById(monitor.getId());
         webhooks.deleteAll(created);
     }
@@ -105,7 +102,6 @@ class WebhookAlertsTest {
         assertThat(body.get("incident").get("monitorName").asString()).isEqualTo("Alerts test");
         assertThat(body.get("incident").get("open").asBoolean()).isTrue();
         assertThat(body.get("incident").get("cause").asString()).isEqualTo("Connection refused");
-        // nothing about the webhook itself goes into the body
         assertThat(queued.getFirst().getPayload()).doesNotContain(first.getSecret()).doesNotContain(first.getUrl());
     }
 
@@ -117,7 +113,6 @@ class WebhookAlertsTest {
         Instant up = NOW.plusSeconds(120);
         allRegions(up, UP, null);
         assertThat(incidentService.evaluate(monitor, up)).isEqualTo(Change.RESOLVED);
-        // within the 5 minute flap cooldown
         Instant downAgain = up.plusSeconds(60);
         allRegions(downAgain, DOWN, "Timed out");
         assertThat(incidentService.evaluate(monitor, downAgain)).isEqualTo(Change.REOPENED);

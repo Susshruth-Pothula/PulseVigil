@@ -56,7 +56,6 @@ public class WebhookService {
         repository.delete(find(id));
     }
 
-    // "whsec_" + 32 random bytes as base64url without padding = 49 characters
     String generateSecret() {
         byte[] bytes = new byte[SECRET_BYTES];
         random.nextBytes(bytes);

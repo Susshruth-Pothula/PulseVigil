@@ -51,7 +51,6 @@ public class Webhook {
         this.reminderMinutes = reminderMinutes;
     }
 
-    // Postgres keeps microseconds, so the saved value is the same one we get back later
     @PrePersist
     void onCreate() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -64,7 +63,6 @@ public class Webhook {
         updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
-    // the secret stays the same, it can't be changed through an update
     public void update(String name, String url, boolean enabled, Integer reminderMinutes) {
         this.name = name;
         this.url = url;
@@ -81,8 +79,6 @@ public class Webhook {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
-    // Leaves out the secret and the URL (chat webhook URLs often have a token in them),
-    // in case a webhook ever ends up in a log line.
     @Override
     public String toString() {
         return "Webhook[id=" + id + ", name=" + name + ", enabled=" + enabled + "]";

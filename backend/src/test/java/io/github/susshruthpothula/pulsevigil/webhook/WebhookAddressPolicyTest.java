@@ -10,20 +10,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// Only literal addresses, so no DNS lookups happen here.
 class WebhookAddressPolicyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
             "8.8.8.8", "1.1.1.1", "93.184.216.34",
-            "100.63.255.255",       // just below 100.64/10
-            "100.128.0.0",          // just above it
-            "172.15.255.255", "172.32.0.0",   // around 172.16/12
-            "169.253.255.255", "169.255.0.0", // around 169.254/16
-            "198.17.255.255", "198.20.0.0",   // around 198.18/15
-            "223.255.255.255",                // just below multicast
+            "100.63.255.255",
+            "100.128.0.0",
+            "172.15.255.255", "172.32.0.0",
+            "169.253.255.255", "169.255.0.0",
+            "198.17.255.255", "198.20.0.0",
+            "223.255.255.255",
             "2606:4700:4700::1111", "2a00:1450:4001::200e",
-            "64:ff9b::808:808"                // NAT64 to 8.8.8.8
+            "64:ff9b::808:808"
     })
     void publicAddresses(String address) throws Exception {
         assertThat(WebhookAddressPolicy.classify(InetAddress.getByName(address))).isEqualTo(Kind.PUBLIC);
@@ -37,8 +36,8 @@ class WebhookAddressPolicyTest {
             "127.0.0.1", "127.255.255.254",
             "100.64.0.1", "100.127.255.255",
             "::1", "fc00::1", "fd12:3456:789a::1",
-            "::ffff:10.0.0.1",                // IPv4-mapped, judged as 10.0.0.1
-            "64:ff9b::7f00:1"                 // NAT64 to 127.0.0.1
+            "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1"
     })
     void privateAddresses(String address) throws Exception {
         assertThat(WebhookAddressPolicy.classify(InetAddress.getByName(address))).isEqualTo(Kind.PRIVATE);
@@ -83,7 +82,6 @@ class WebhookAddressPolicyTest {
         assertThat(WebhookAddressPolicy.classify(InetAddress.getByName(address))).as(why).isEqualTo(Kind.BLOCKED);
     }
 
-    // getByName turns ::ffff:a.b.c.d into an IPv4 address, but an Inet6Address can still hold one
     @Test
     void ipv4MappedInsideAnInet6AddressIsJudgedByTheIpv4Part() throws Exception {
         assertThat(WebhookAddressPolicy.classify(mapped(169, 254, 169, 254))).isEqualTo(Kind.BLOCKED);

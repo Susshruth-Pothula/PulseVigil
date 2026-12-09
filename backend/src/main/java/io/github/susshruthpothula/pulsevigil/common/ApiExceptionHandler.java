@@ -28,7 +28,6 @@ public class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
-    // someone else changed the same row first (version check), so this change wasn't saved
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     ProblemDetail handleConcurrentChange(ObjectOptimisticLockingFailureException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,

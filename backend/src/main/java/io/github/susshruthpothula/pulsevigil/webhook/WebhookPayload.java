@@ -4,7 +4,6 @@ import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import java.time.Instant;
 
-/** The JSON body of a webhook request. Built when the delivery is created and stored as it is. */
 record WebhookPayload(String event, Instant occurredAt, IncidentInfo incident) {
 
     record IncidentInfo(

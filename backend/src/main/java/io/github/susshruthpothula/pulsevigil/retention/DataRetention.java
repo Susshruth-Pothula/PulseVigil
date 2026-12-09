@@ -9,21 +9,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/**
- * Deletes raw check results and hourly rollups that are older than they're kept for. Daily rollups are kept
- * indefinitely. Whole chunks are dropped (Timescale's drop_chunks), never single rows, so a chunk goes once all
- * of it is old enough.
- *
- * <p>The rollups' refresh policies (V14) look back 2 days for the hourly and 3 days for the daily rollup. A refresh
- * over data that's already deleted would delete those rollup rows too, so each source has to be kept longer than
- * that, with a day to spare. Shorter settings stop startup.
- */
 @Service
 public class DataRetention {
 
     private static final Logger log = LoggerFactory.getLogger(DataRetention.class);
 
-    // the refresh look-backs in V14 plus a day
     static final Duration MIN_RAW = Duration.ofDays(3);
     static final Duration MIN_HOURLY = Duration.ofDays(4);
 
@@ -60,17 +50,14 @@ public class DataRetention {
         return new Dropped(rawChunks, hourlyChunks);
     }
 
-    /** How long raw check results are kept. Anything newer than this is complete, retention hasn't touched it. */
     public Duration raw() {
         return raw;
     }
 
-    /** How long hourly rollups are kept. */
     public Duration hourly() {
         return hourly;
     }
 
-    // drop_chunks returns one row per dropped chunk. The table name is one of the two above, never user input.
     private int dropChunks(String table, Instant olderThan) {
         return jdbc.queryForList("SELECT drop_chunks('" + table + "', older_than => CAST(? AS timestamptz))",
                 String.class, Timestamp.from(olderThan)).size();

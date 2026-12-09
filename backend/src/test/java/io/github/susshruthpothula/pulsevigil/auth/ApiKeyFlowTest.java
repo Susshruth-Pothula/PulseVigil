@@ -21,7 +21,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Runs against the same local Postgres as the other @SpringBootTest tests.
 @SpringBootTest
 @AutoConfigureMockMvc
 class ApiKeyFlowTest {
@@ -59,7 +58,6 @@ class ApiKeyFlowTest {
 
     @AfterEach
     void tearDown() {
-        // the users' API keys are deleted with them (ON DELETE CASCADE)
         users.delete(admin);
         users.delete(viewer);
         createdMonitorIds.forEach(monitors::deleteById);
@@ -81,7 +79,6 @@ class ApiKeyFlowTest {
         assertThat(key).startsWith("pv_");
         assertThat((String) JsonPath.read(body, "$.prefix")).isEqualTo(key.substring(0, 11));
 
-        // the list never shows the key or its hash again
         mvc.perform(get("/api/api-keys").header("Authorization", adminJwt))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == " + id + ")].prefix").value(key.substring(0, 11)))
@@ -112,7 +109,6 @@ class ApiKeyFlowTest {
         mvc.perform(delete("/api/api-keys/" + otherKeyId).header(ApiKeyAuthenticationFilter.HEADER, adminKey))
                 .andExpect(status().isForbidden());
 
-        // nothing changed: still only the two keys, and the other key is still active
         assertThat(apiKeys.findAll()).filteredOn(k -> k.getUserId().equals(admin.getId())).hasSize(2);
         assertThat(apiKeys.findById(otherKeyId).orElseThrow().isActive()).isTrue();
     }

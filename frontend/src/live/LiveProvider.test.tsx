@@ -7,7 +7,6 @@ import { inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
 import { reconnectDelay, UNAUTHORIZED_CLOSE } from './reconnect.ts'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
-// the longest any retry can wait: 30 s plus 20%
 const LONGEST_RETRY_MS = 36_000
 
 function dashboardApi(extra: Record<string, () => Response> = {}) {
@@ -26,7 +25,6 @@ async function renderLoggedIn(token = 't1') {
     </MemoryRouter>,
   )
   await screen.findByRole('heading', { name: 'Monitors' })
-  // the connection opens in an effect, which can run a moment after the page first shows
   await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
 }
 
@@ -67,20 +65,17 @@ describe('live connection', () => {
     expect(badge()).toBe('Reconnecting...')
     expect(FakeWebSocket.instances).toHaveLength(1)
 
-    // first retry after about 1 s (0.8 to 1.2 s)
     await act(() => vi.advanceTimersByTimeAsync(790))
     expect(FakeWebSocket.instances).toHaveLength(1)
     await act(() => vi.advanceTimersByTimeAsync(420))
     expect(FakeWebSocket.instances).toHaveLength(2)
 
-    // that one fails too: the next wait is about 2 s
     act(() => FakeWebSocket.latest().serverClose(1006))
     await act(() => vi.advanceTimersByTimeAsync(1_500))
     expect(FakeWebSocket.instances).toHaveLength(2)
     await act(() => vi.advanceTimersByTimeAsync(1_000))
     expect(FakeWebSocket.instances).toHaveLength(3)
 
-    // once it's back, the login goes out again and the waits start over
     act(() => FakeWebSocket.latest().accept())
     expect(badge()).toBe('Live')
     expect(authOf(FakeWebSocket.latest())).toEqual([{ type: 'auth', token: 't1' }])
@@ -124,7 +119,6 @@ describe('live connection', () => {
     const first = FakeWebSocket.latest()
     act(() => first.accept())
 
-    // dropped, a retry is planned, then the user logs out before it runs
     act(() => first.serverClose(1006))
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
     await screen.findByRole('heading', { name: 'Log in' })

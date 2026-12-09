@@ -20,14 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * Opens a TLS connection and checks the server's certificate. The handshake rejects untrusted and
- * wrong-hostname certificates. The expiry date is checked here as well, and a certificate that expires
- * within {@code expiryWarningDays} counts as down, so there is time to renew it.
- *
- * <p>Targets can be {@code example.com}, {@code example.com:8443} or {@code https://example.com}.
- * The port defaults to 443.
- */
 @Component
 public class TlsChecker implements Checker {
 
@@ -99,8 +91,6 @@ public class TlsChecker implements Checker {
 
     static CheckOutcome evaluate(Instant notAfter, Instant now, int expiryWarningDays, int elapsedMs) {
         LocalDate expiry = LocalDate.ofInstant(notAfter, ZoneOffset.UTC);
-        // Java doesn't check the dates of a certificate it trusts directly (e.g. a self-signed one),
-        // so don't count on the handshake to catch every expired certificate.
         if (!notAfter.isAfter(now)) {
             return CheckOutcome.down(elapsedMs, null, "Certificate expired on " + expiry);
         }

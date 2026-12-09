@@ -58,7 +58,6 @@ function row(name: string): HTMLElement {
   return screen.getByText(name).closest('li')!
 }
 
-// the connection opens in an effect, which can run a moment after the page first shows
 async function goLive() {
   await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
   act(() => FakeWebSocket.latest().accept())
@@ -68,13 +67,11 @@ function send(message: unknown) {
   act(() => FakeWebSocket.latest().receive(message))
 }
 
-// lets planned reloads run and their answers arrive
 async function wait(ms: number) {
   await act(() => vi.advanceTimersByTimeAsync(ms))
 }
 
 describe('monitor list, live', () => {
-  // the list with monitors 1 and 2; each results request answers with the next response time
   function listApi(times: Record<number, number[]> = { 1: [100], 2: [200] }) {
     const next = (id: number) => {
       const list = times[id]
@@ -171,7 +168,6 @@ describe('monitor list, live', () => {
     expect(calls(fetchMock, 'GET /api/monitors')).toBe(3)
   })
 
-  // two separate changes a moment apart: the second reload waits until a second after the first
   it('reloads for events start at least a second apart', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = listApi()
@@ -208,18 +204,17 @@ describe('monitor list, live', () => {
     await screen.findByText('API')
     await goLive()
     await wait(MIN_RELOAD_GAP_MS)
-    await waitFor(() => expect(listCalls).toBe(2)) // the catch-up load, held open
+    await waitFor(() => expect(listCalls).toBe(2))
 
     for (let i = 0; i < 5; i++) send({ type: 'monitor.changed', monitorId: 1, change: 'UPDATED' })
     await wait(MIN_RELOAD_GAP_MS * 3)
-    expect(calls(fetchMock, 'GET /api/monitors')).toBe(2) // never two at once
+    expect(calls(fetchMock, 'GET /api/monitors')).toBe(2)
 
     slow.open()
     await wait(MIN_RELOAD_GAP_MS * 3)
     expect(calls(fetchMock, 'GET /api/monitors')).toBe(3)
   })
 
-  // a full load that started before a monitor's own refresh but answers after it
   it("a slower full load doesn't put older results back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const slow = gate()
@@ -230,7 +225,6 @@ describe('monitor list, live', () => {
       [listResults(1)]: async () => {
         resultCalls += 1
         if (resultCalls === 2) {
-          // the full catch-up load: held open, and older than what comes next
           await slow.wait()
           return Response.json(result('UP', 222))
         }
@@ -266,7 +260,6 @@ describe('monitor list, live', () => {
     expect(calls(fetchMock, 'GET /api/monitors')).toBe(2)
 
     act(() => FakeWebSocket.latest().serverClose(1006))
-    // 30 s after the last load, which was already more than 30 s ago
     await wait(MIN_RELOAD_GAP_MS)
     await waitFor(() => expect(calls(fetchMock, 'GET /api/monitors')).toBe(3))
     await wait(REFRESH_MS)

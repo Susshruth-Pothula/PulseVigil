@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 class WebhookSignerTest {
 
-    // worked out separately: HMAC-SHA256, key "whsec_test", message 1700000000.{"event":"incident.opened"}
     @Test
     void matchesAKnownSignature() {
         assertThat(WebhookSigner.sign("whsec_test", 1_700_000_000L, "{\"event\":\"incident.opened\"}"))

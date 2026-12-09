@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** What V14 set up in the database, and that it fits the retention settings. */
 @SpringBootTest
 class RollupPoliciesTest {
 
@@ -41,8 +40,6 @@ class RollupPoliciesTest {
         assertThat(policy.get("schedule")).isEqualTo(Duration.ofHours(1).toSeconds());
     }
 
-    // A refresh over deleted data deletes its rollups, so each source is kept a day longer than the look-back.
-    // Fails if a later migration widens a refresh window without raising the minimums in DataRetention.
     @Test
     void everyRefreshWindowStaysInsideHowLongItsSourceIsKept() {
         long hourlyLookBack = (long) refreshPolicy("check_results_hourly").get("start_offset");
@@ -60,7 +57,6 @@ class RollupPoliciesTest {
         assertThat(hourly).isEqualTo(Duration.ofDays(90));
     }
 
-    // deleting is the app's job (DataRetentionJob), so it can be switched off in tests
     @Test
     void noRetentionPolicyInsideTheDatabase() {
         Integer policies = jdbc.queryForObject(

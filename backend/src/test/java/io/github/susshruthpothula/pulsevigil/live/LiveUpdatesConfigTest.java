@@ -38,13 +38,11 @@ class LiveUpdatesConfigTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
-    // agents publish their results but don't serve or listen
     @Nested
     @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
             properties = {"pulsevigil.live.enabled=false", "pulsevigil.live.channel=" + InAnAgent.CHANNEL})
     class InAnAgent {
 
-        // nobody else uses this one, so any subscriber would be this agent
         static final String CHANNEL = "pulsevigil:events:agent-test";
 
         @LocalServerPort
@@ -57,7 +55,6 @@ class LiveUpdatesConfigTest {
             assertThat(context.getBeansOfType(LiveUpdatesConfig.class)).isEmpty();
         }
 
-        // Spring Boot adds an empty listener container of its own, so ask Redis who is listening instead
         @Test
         void nothingSubscribesToTheChannel(@Autowired StringRedisTemplate redis) {
             assertThat(subscribers(redis, CHANNEL)).isZero();
@@ -94,7 +91,6 @@ class LiveUpdatesConfigTest {
         }
     }
 
-    // PUBSUB NUMSUB through Lettuce directly, Spring's generic execute can't read its reply
     @SuppressWarnings("unchecked")
     static long subscribers(StringRedisTemplate redis, String channel) {
         Map<byte[], Long> counts = redis.execute((RedisCallback<Map<byte[], Long>>) connection -> {

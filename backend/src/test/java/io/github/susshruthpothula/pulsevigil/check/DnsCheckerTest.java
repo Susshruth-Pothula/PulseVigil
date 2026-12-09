@@ -18,10 +18,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * Runs the checker against a tiny DNS server on localhost that answers a few made-up names,
- * so the tests don't depend on real DNS.
- */
 class DnsCheckerTest {
 
     private static final int TYPE_A = 1;
@@ -106,8 +102,6 @@ class DnsCheckerTest {
         return new CheckJob(1L, MonitorType.DNS, target, timeoutMs, null, Instant.now());
     }
 
-    // --- fake DNS server ---
-
     private void serve() {
         byte[] buffer = new byte[512];
         while (!server.isClosed()) {
@@ -119,7 +113,6 @@ class DnsCheckerTest {
                     server.send(new DatagramPacket(response, response.length, request.getSocketAddress()));
                 }
             } catch (IOException e) {
-                // socket closed at the end of the test
             }
         }
     }
@@ -158,7 +151,6 @@ class DnsCheckerTest {
                 }
             }
             case "empty.test" -> {
-                // the name exists but has no address records
             }
             case "slow.test" -> {
                 return null;
@@ -169,7 +161,7 @@ class DnsCheckerTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteBuffer header = ByteBuffer.allocate(12);
         header.putShort(id);
-        header.putShort((short) (exists ? 0x8180 : 0x8183)); // response, recursion available, NOERROR or NXDOMAIN
+        header.putShort((short) (exists ? 0x8180 : 0x8183));
         header.putShort((short) 1);
         header.putShort((short) records.size());
         header.putShort((short) 0);
@@ -178,10 +170,10 @@ class DnsCheckerTest {
         out.writeBytes(question);
         for (byte[] address : records) {
             ByteBuffer record = ByteBuffer.allocate(12 + address.length);
-            record.putShort((short) 0xc00c); // pointer to the name in the question
+            record.putShort((short) 0xc00c);
             record.putShort((short) type);
-            record.putShort((short) 1); // class IN
-            record.putInt(60); // TTL
+            record.putShort((short) 1);
+            record.putInt(60);
             record.putShort((short) address.length);
             record.put(address);
             out.writeBytes(record.array());

@@ -10,14 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AuthService {
 
-    // BCrypt only looks at the first 72 bytes, so no stored password can be longer than that
     static final int MAX_PASSWORD_BYTES = 72;
 
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokens;
-    // Checked against when the username doesn't exist, so a login for an unknown user
-    // takes about as long as one with a wrong password.
     private final String dummyHash;
 
     public AuthService(UserRepository users, PasswordEncoder passwordEncoder, TokenService tokens) {

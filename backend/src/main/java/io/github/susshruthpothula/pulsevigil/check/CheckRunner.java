@@ -19,9 +19,6 @@ public class CheckRunner {
         }
     }
 
-    /**
-     * Runs the check for this job. A checker that throws counts as a failed check, not a crashed worker.
-     */
     public CheckOutcome run(CheckJob job) {
         Checker checker = checkers.get(job.type());
         if (checker == null) {

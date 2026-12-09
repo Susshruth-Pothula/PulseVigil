@@ -13,10 +13,6 @@ import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/**
- * The rules for confirming an outage. A region's vote is its latest result inside the window,
- * and a verdict needs a majority of the configured regions (2 of 3).
- */
 class MajorityQuorumTest {
 
     private static final List<String> REGIONS = List.of("eu-central", "us-east", "ap-south");
@@ -52,7 +48,6 @@ class MajorityQuorumTest {
             assertThat(decision).isEqualTo(new QuorumDecision(Verdict.DOWN, 0, 3, 2));
         }
 
-        // the whole point: one bad network path doesn't open an incident
         @Test
         void oneRegionDownOnItsOwnIsStillUp() {
             QuorumDecision decision = decide(
@@ -93,7 +88,6 @@ class MajorityQuorumTest {
 
         @Test
         void onlyTheLatestResultOfARegionCounts() {
-            // us-east was down, then came back
             QuorumDecision decision = decide(
                     result("us-east", DOWN, 90), result("us-east", UP, 30),
                     result("eu-central", DOWN, 20), result("ap-south", UP, 15));
@@ -111,7 +105,6 @@ class MajorityQuorumTest {
             assertThat(decision.downRegions()).isEqualTo(1);
         }
 
-        // the scheduler can queue a check twice, so one region can send several results
         @Test
         void manyFailuresFromOneRegionAreStillOneVote() {
             QuorumDecision decision = decide(
@@ -134,7 +127,6 @@ class MajorityQuorumTest {
 
         @Test
         void oldFailureIsReplacedByNothingNotByItself() {
-            // us-east's last result is old, so us-east just has no vote
             QuorumDecision decision = decide(
                     result("us-east", DOWN, 300), result("eu-central", UP, 10), result("ap-south", UP, 15));
 
@@ -149,7 +141,6 @@ class MajorityQuorumTest {
             assertThat(decision).isEqualTo(new QuorumDecision(Verdict.UNKNOWN, 0, 1, 2));
         }
 
-        // an agent's clock can be a little ahead of the backend's
         @Test
         void resultSlightlyInTheFutureCounts() {
             QuorumDecision decision = decide(
@@ -162,7 +153,6 @@ class MajorityQuorumTest {
     @Nested
     class Regions {
 
-        // e.g. old results saved as "local" before the agents existed
         @Test
         void resultsFromRegionsThatArentConfiguredAreIgnored() {
             QuorumDecision decision = decide(

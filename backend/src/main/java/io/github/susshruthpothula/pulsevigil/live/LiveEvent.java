@@ -6,11 +6,6 @@ import com.fasterxml.jackson.annotation.JsonTypeName;
 import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
 import java.time.Instant;
 
-/**
- * Something changed that an open dashboard might want to show. Events only say what changed,
- * the dashboard fetches the details from the API. They aren't stored, so a dashboard that was
- * disconnected for a while should reload instead of waiting for the events it missed.
- */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(LiveEvent.CheckResult.class),

@@ -15,17 +15,6 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Sends live events to a Redis channel, so every backend instance can pass them on to its dashboards.
- * Agents publish too (their check results), they just don't listen.
- * <p>
- * Events are sent only after the transaction that caused them commits, so a dashboard never hears about
- * a change that was rolled back. Without a transaction (saving a check result) the save has already
- * committed by the time the event is published, so it's sent straight away.
- * <p>
- * Sending happens on its own thread with a bounded queue. A slow or unreachable Redis only loses live
- * events, it never holds up a check or an incident.
- */
 @Component
 public class LiveEventPublisher implements DisposableBean {
 
@@ -65,8 +54,6 @@ public class LiveEventPublisher implements DisposableBean {
         }
     }
 
-    // Dashboards catch up by reloading, so a lost event isn't fatal, but it should be visible.
-    // While Redis is down this would happen for every event, so only the first and every 100th are logged.
     private void dropped(LiveEvent event) {
         if (sender.isShutdown()) {
             return;

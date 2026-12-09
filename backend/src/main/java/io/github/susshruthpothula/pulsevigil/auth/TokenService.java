@@ -35,9 +35,7 @@ public class TokenService {
         this.clock = clock;
     }
 
-    // The role is copied into the token, so a role change only shows up once the user logs in again.
     public IssuedToken issue(String username, Role role) {
-        // JWT timestamps are whole seconds
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(ttl);
         JwtClaimsSet claims = JwtClaimsSet.builder()

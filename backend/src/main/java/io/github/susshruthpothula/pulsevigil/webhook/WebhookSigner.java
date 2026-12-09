@@ -7,11 +7,6 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/**
- * Signs a webhook body so the receiver can check it came from us and wasn't changed:
- * {@code sha256=} + hex HMAC-SHA256 of {@code "<timestamp>.<body>"}, keyed with the webhook's whole secret.
- * The timestamp is signed too, so a receiver can refuse old requests that someone replays.
- */
 final class WebhookSigner {
 
     private WebhookSigner() {

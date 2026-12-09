@@ -22,15 +22,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/**
- * The rollups (V14) against the real Timescale. The results are from a day 4 to 6 days ago: older than both
- * refresh policies look back (2 and 3 days) and newer than raw results are kept (7 days, and the retention job
- * is off in tests). So no background job touches them, only the refreshes this test makes.
- */
 @SpringBootTest
 class CheckResultRollupTest {
 
-    // a UTC day that started 5 to 6 days ago and ended 4 to 5 days ago
     private static final Instant DAY = Instant.now().minus(Duration.ofDays(5)).truncatedTo(ChronoUnit.DAYS);
     private static final Instant TEN = DAY.plus(Duration.ofHours(10));
     private static final Instant ELEVEN = DAY.plus(Duration.ofHours(11));
@@ -57,7 +51,6 @@ class CheckResultRollupTest {
 
     @AfterEach
     void tearDown() {
-        // the results go with the monitor, refreshing the day again takes them out of the rollups
         monitors.deleteById(monitor.getId());
         refreshDay();
     }
@@ -78,7 +71,6 @@ class CheckResultRollupTest {
                 new Row(ELEVEN, "eu", 1, 1, 50L, 50, 50));
     }
 
-    // a DOWN check's time is how long it took to fail, so it isn't in the response times
     @Test
     void anHourWithOnlyDownChecksHasNoResponseTimes() {
         result("eu", TEN.plusSeconds(60), DOWN, 5000);
@@ -110,14 +102,12 @@ class CheckResultRollupTest {
         refreshDay();
 
         jdbc.update("DELETE FROM check_results WHERE monitor_id = ?", monitor.getId());
-        // a refresh whose window doesn't reach the deleted results, like the policies' windows
         refresh("check_results_hourly", DAY.plus(Duration.ofDays(1)), DAY.plus(Duration.ofDays(2)));
 
         assertThat(rows("check_results_hourly")).containsExactly(new Row(TEN, "eu", 1, 1, 100L, 100, 100));
         assertThat(rows("check_results_daily")).hasSize(1);
     }
 
-    // why each refresh window has to stay inside how long its source is kept (see V14 and DataRetention)
     @Test
     void aRefreshOverDeletedResultsDeletesTheirRollups() {
         result("eu", TEN.plusSeconds(60), UP, 100);
@@ -135,13 +125,11 @@ class CheckResultRollupTest {
                 status == UP ? 200 : null, status == DOWN ? "Connection refused" : null));
     }
 
-    // hourly first, the daily rollup is built from it
     private void refreshDay() {
         refresh("check_results_hourly", DAY, DAY.plus(Duration.ofDays(1)));
         refresh("check_results_daily", DAY, DAY.plus(Duration.ofDays(1)));
     }
 
-    // can't run inside a transaction, JdbcTemplate here has none
     private void refresh(String rollup, Instant from, Instant to) {
         jdbc.update("CALL refresh_continuous_aggregate(?::regclass, CAST(? AS timestamptz), CAST(? AS timestamptz))",
                 rollup, Timestamp.from(from), Timestamp.from(to));

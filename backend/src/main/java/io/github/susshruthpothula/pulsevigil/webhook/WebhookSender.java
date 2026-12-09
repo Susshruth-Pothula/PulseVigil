@@ -29,27 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/**
- * Sends waiting deliveries: takes a batch (PENDING -> SENDING) in one short transaction, sends them outside
- * any transaction, then saves each result:
- * <ul>
- *   <li>2xx: SENT,</li>
- *   <li>a failure worth retrying (network error, timeout, 408, 429, 5xx) with attempts left: back to PENDING
- *       with a later {@code next_attempt_at}, see {@link WebhookRetryPolicy},</li>
- *   <li>anything else, or out of attempts: FAILED.</li>
- * </ul>
- * Right before sending, a delivery that no longer makes sense is given up: a newer alert for the same webhook
- * and incident was already sent (an old "opened" must not arrive after "resolved"; every body has the whole
- * incident state, so the receiver already knows), or it's a reminder and the incident was acknowledged or
- * resolved meanwhile. A newer alert that's still waiting or failed doesn't make the older one pointless.
- *
- * <p>Order: deliveries for the same webhook and incident in one batch are sent one after another, oldest
- * first; different ones in parallel. A row isn't taken while an older one for the same pair is being sent.
- *
- * <p>A request can arrive twice in rare cases (an instance dies after sending but before saving the result,
- * and the row goes back to PENDING after {@code stuck-after}). Receivers can drop duplicates by the
- * X-PulseVigil-Delivery header.
- */
 @Service
 public class WebhookSender {
 
@@ -106,7 +85,6 @@ public class WebhookSender {
         this.retryPolicy = retryPolicy;
     }
 
-    /** Sends one batch of due deliveries and waits for it. Returns how many were attempted. */
     public int sendPending(Instant now) {
         List<Long> ids = transaction.execute(status -> {
             Instant before = now.minus(stuckAfter);
@@ -125,9 +103,6 @@ public class WebhookSender {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        // Same webhook and incident: one after another, oldest first, so they arrive in order.
-        // Each group gets its own virtual thread, so a slow receiver doesn't hold up the rest.
-        // close() waits for all of them.
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (List<Long> group : inOrderPerWebhookAndIncident(ids)) {
                 executor.submit(() -> group.forEach(id -> deliver(id, now)));
@@ -148,7 +123,6 @@ public class WebhookSender {
 
     void deliver(long id, Instant now) {
         Optional<WebhookDelivery> found = deliveries.findById(id);
-        // gone means its webhook or incident was deleted meanwhile
         if (found.isEmpty()) {
             return;
         }
@@ -180,7 +154,6 @@ public class WebhookSender {
         Optional<Instant> retryAt = result.retryable()
                 ? retryPolicy.nextAttempt(attempts, now, result.retryAfter())
                 : Optional.empty();
-        // never the URL in logs or errors, it can have a token in it
         if (retryAt.isPresent()) {
             save(id, attempt -> attempt.retryAt(retryAt.get(), result.status(), result.error()));
             metrics.webhookAttempt(PulsevigilMetrics.WebhookOutcome.RETRY);
@@ -199,7 +172,6 @@ public class WebhookSender {
         }
     }
 
-    // "30s", "8m", "1h" for the logs
     static String readable(Duration delay) {
         long seconds = Math.round(delay.toMillis() / 1000.0);
         if (seconds < 90) {
@@ -209,7 +181,6 @@ public class WebhookSender {
         return minutes < 90 ? minutes + "m" : Math.round(minutes / 60.0) + "h";
     }
 
-    // checked right before every attempt, the first one included
     private String reasonToSkip(Webhook webhook, WebhookDelivery delivery, Instant now) {
         if (!webhook.isEnabled()) {
             return "Webhook is disabled";
@@ -223,7 +194,6 @@ public class WebhookSender {
             if (incident.isEmpty() || !incident.get().isOpen() || incident.get().isAcknowledged()) {
                 return "Reminder no longer needed, the incident was acknowledged or resolved";
             }
-            // queued just before a window started: checked again here, it may have started since
             if (maintenance.isUnderMaintenance(incident.get().getMonitorId(), now)) {
                 return "Reminder not sent, the monitor is under maintenance";
             }
@@ -244,23 +214,19 @@ public class WebhookSender {
             if (status >= 200 && status < 300) {
                 return new Result(status, null, false, null);
             }
-            // only these two promise anything with Retry-After; dates in it are real time
             Duration retryAfter = status == 429 || status == 503
                     ? WebhookRetryPolicy.parseRetryAfter(response.retryAfter(), Instant.now())
                     : null;
             return new Result(status, "HTTP " + status, WebhookRetryPolicy.isRetryableStatus(status), retryAfter);
         } catch (GuardedDnsResolver.BlockedAddressException e) {
-            // the address won't become allowed by waiting
             return new Result(null, e.getMessage(), false, null);
         } catch (IOException e) {
             return new Result(null, describe(e), true, null);
         } catch (RuntimeException e) {
-            // e.g. a URL the client can't parse, should not get past validation
             return new Result(null, "Could not send: " + e.getClass().getSimpleName(), false, null);
         }
     }
 
-    // short and without the URL, this is stored and logged
     static String describe(IOException e) {
         if (e instanceof GuardedDnsResolver.BlockedAddressException) {
             return e.getMessage();
@@ -272,7 +238,6 @@ public class WebhookSender {
             return "Connection refused";
         }
         if (e instanceof InterruptedIOException) {
-            // socket and connect timeouts, and our own cancel after request-timeout
             return "Timed out";
         }
         if (e instanceof SSLException) {

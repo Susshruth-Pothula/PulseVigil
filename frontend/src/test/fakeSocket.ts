@@ -1,5 +1,3 @@
-// Stands in for the browser's WebSocket in tests. A new socket stays "connecting" until the test
-// opens it, so pages without a live connection keep refreshing on their timer like before.
 export class FakeWebSocket {
   static readonly CONNECTING = 0
   static readonly OPEN = 1
@@ -17,7 +15,6 @@ export class FakeWebSocket {
   readonly url: string
   readyState = FakeWebSocket.CONNECTING
   readonly sent: string[] = []
-  // the code the page closed it with, if it did
   closedWith: number | null = null
   onopen: ((event: Event) => void) | null = null
   onmessage: ((event: MessageEvent) => void) | null = null
@@ -41,8 +38,6 @@ export class FakeWebSocket {
     this.onclose?.(new CloseEvent('close', { code }))
   }
 
-  // --- what the server does ---
-
   open() {
     this.readyState = FakeWebSocket.OPEN
     this.onopen?.(new Event('open'))
@@ -53,7 +48,6 @@ export class FakeWebSocket {
     this.onmessage?.(new MessageEvent('message', { data }))
   }
 
-  // opens, takes the login and says ready
   accept() {
     this.open()
     this.receive({ type: 'ready' })

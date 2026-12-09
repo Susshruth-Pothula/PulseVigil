@@ -9,15 +9,6 @@ import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
 
-/**
- * When to try a failed delivery again.
- *
- * <p>After attempt {@code n} fails, the next one waits {@code initialDelay * multiplier^(n-1)}, at most
- * {@code maxDelay}, moved randomly by up to ±20% so deliveries that failed together don't all come back at
- * the same moment. With the defaults (6 attempts, 30s, x4, 1h) that's about 30s, 2m, 8m, 32m and 1h.
- * A {@code Retry-After} from the receiver (on 429 and 503) is used instead, kept between
- * {@code initialDelay} and {@code maxDelay}.
- */
 final class WebhookRetryPolicy {
 
     static final double JITTER = 0.2;
@@ -26,7 +17,6 @@ final class WebhookRetryPolicy {
     private final Duration initialDelay;
     private final double multiplier;
     private final Duration maxDelay;
-    // 0 <= value < 1; tests pass 0.5, which means no jitter
     private final DoubleSupplier random;
 
     WebhookRetryPolicy(int maxAttempts, Duration initialDelay, double multiplier, Duration maxDelay) {
@@ -55,15 +45,10 @@ final class WebhookRetryPolicy {
         return maxAttempts;
     }
 
-    /** 408 and 429 (wait and try again) and 5xx (may pass). Other codes won't change by retrying. */
     static boolean isRetryableStatus(int status) {
         return status == 408 || status == 429 || (status >= 500 && status <= 599);
     }
 
-    /**
-     * When to try again after {@code attemptsSoFar} attempts, or empty if that was the last one.
-     * {@code retryAfter} is the receiver's own wait, or null.
-     */
     Optional<Instant> nextAttempt(int attemptsSoFar, Instant now, Duration retryAfter) {
         if (attemptsSoFar >= maxAttempts) {
             return Optional.empty();
@@ -86,10 +71,6 @@ final class WebhookRetryPolicy {
         return delay.compareTo(maxDelay) > 0 ? maxDelay : delay;
     }
 
-    /**
-     * Retry-After is either seconds ("120") or an HTTP date ("Wed, 03 Dec 2026 16:30:00 GMT").
-     * Returns null when it's missing or can't be read, then the normal backoff is used.
-     */
     static Duration parseRetryAfter(String value, Instant now) {
         if (value == null || value.isBlank()) {
             return null;
@@ -99,7 +80,6 @@ final class WebhookRetryPolicy {
             try {
                 return Duration.ofSeconds(Long.parseLong(trimmed));
             } catch (NumberFormatException e) {
-                // more digits than fit in a long, treat it as "a very long time"
                 return Duration.ofDays(1);
             }
         }

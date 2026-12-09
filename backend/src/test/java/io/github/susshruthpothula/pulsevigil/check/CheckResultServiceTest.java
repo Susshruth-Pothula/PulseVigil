@@ -38,7 +38,6 @@ class CheckResultServiceTest {
 
     @AfterEach
     void tearDown() {
-        // results go with the monitor through ON DELETE CASCADE
         monitors.deleteById(monitor.getId());
     }
 

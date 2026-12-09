@@ -33,11 +33,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * The client must connect to exactly the address the guarded resolver checked, while TLS still checks the
- * certificate against the hostname from the URL. "hooks.test" doesn't exist in real DNS (.test is reserved),
- * so a request can only reach the local server through the answers of {@link FakeDns}.
- */
 class WebhookHttpClientTest {
 
     private static final char[] PASSWORD = "changeit".toCharArray();
@@ -47,7 +42,6 @@ class WebhookHttpClientTest {
     @TempDir
     static Path dir;
 
-    // certificate only for the name hooks.test, no IP address in it
     private static KeyStore hooksCertificate;
     private static SSLContext trustsHooksCertificate;
 
@@ -87,7 +81,6 @@ class WebhookHttpClientTest {
         int status = client.post("https://hooks.test:" + port + "/alert", Map.of(), "{}").status();
 
         assertThat(status).isEqualTo(200);
-        // the only lookup was the guarded one, and the request still names hooks.test
         assertThat(dns.lookups).containsExactly("hooks.test");
         assertThat(hostHeaders).containsExactly("hooks.test:" + port);
     }
@@ -95,7 +88,6 @@ class WebhookHttpClientTest {
     @Test
     void certificateIsCheckedAgainstTheUrlHostnameNotTheAddress() throws Exception {
         int port = httpsServer(200);
-        // same address, but a name the certificate isn't for
         FakeDns dns = new FakeDns().answer("other.test", "127.0.0.1");
         client = client(dns, true);
 
@@ -115,10 +107,6 @@ class WebhookHttpClientTest {
         assertThat(hostHeaders).isEmpty();
     }
 
-    // DNS rebinding: the first answer is fine, the next one points somewhere else. Every new connection
-    // gets its own checked lookup, so the second request is refused instead of going to the new address.
-    // (A kept-alive connection would be reused without a lookup, but it still goes to the checked address,
-    // so the server here closes each connection to force a new one.)
     @Test
     void changedDnsAnswerIsCheckedAgain() throws Exception {
         closeConnections = true;
@@ -157,7 +145,6 @@ class WebhookHttpClientTest {
 
         assertThat(client.post("http://127.0.0.1:" + redirecting + "/alert", Map.of(), "{}").status())
                 .isEqualTo(302);
-        // only the first server was asked, the redirect target never saw a request
         assertThat(hostHeaders).containsExactly("127.0.0.1:" + redirecting);
     }
 
@@ -204,7 +191,6 @@ class WebhookHttpClientTest {
         assertThat(response).isEqualTo(new WebhookHttpClient.Response(429, "120"));
     }
 
-    // headers trickle in one byte at a time, so no single read times out. The whole request still has to stop.
     @Test
     void slowTrickleIsCutOffAtTheRequestTimeout() throws Exception {
         ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -219,7 +205,6 @@ class WebhookHttpClientTest {
                     Thread.sleep(300);
                 }
             } catch (IOException | InterruptedException ignored) {
-                // the client hung up, which is the point
             }
         });
         client = client(new FakeDns(), true);

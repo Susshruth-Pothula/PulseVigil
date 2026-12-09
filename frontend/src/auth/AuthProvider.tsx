@@ -11,10 +11,8 @@ import {
 } from '../api/client.ts'
 import { AuthContext, type AuthState } from './context.ts'
 
-// setTimeout can't wait longer than about 24.8 days
 const MAX_TIMEOUT_MS = 2_147_483_647
 
-// A session saved before a page refresh, read once when the app starts.
 function readSavedSession(): { saved: Session | null; expired: boolean } {
   const saved = sessionStore.get()
   if (saved && isExpired(saved)) {
@@ -27,7 +25,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(readSavedSession)
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<CurrentUser | null>(null)
-  // only wait if there's a saved session to check
   const [loading, setLoading] = useState(initial.saved !== null)
   const [sessionExpired, setSessionExpired] = useState(initial.expired)
 
@@ -38,7 +35,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpired(expired)
   }, [])
 
-  // If a saved session is still within its expiry time, check it with the backend and load the account.
   useEffect(() => {
     let cancelled = false
     const saved = initial.saved
@@ -70,13 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [initial, endSession])
 
-  // Any API request that gets a 401 with our token ends the session.
   useEffect(() => {
     onUnauthorized(() => endSession(true))
     return () => onUnauthorized(null)
   }, [endSession])
 
-  // Also log out on our own when the token's expiry time passes, even if the tab is idle.
   useEffect(() => {
     if (!session) {
       return
@@ -93,7 +87,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         current = await fetchCurrentUser(newSession.token)
       } catch (error) {
-        // Don't leave a token behind for an account we couldn't load.
         endSession(false)
         if (error instanceof NetworkError) {
           throw error

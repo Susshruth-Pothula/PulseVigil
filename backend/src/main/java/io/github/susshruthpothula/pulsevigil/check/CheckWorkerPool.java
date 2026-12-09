@@ -17,13 +17,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
-/**
- * Takes jobs off this agent's region queue in Redis and runs them, at most {@code concurrency} at a time.
- * One dispatcher thread waits on Redis. It only takes a job when a slot is free, so jobs we can't start yet
- * stay in Redis where another instance can pick them up. Each check runs on its own virtual thread.
- * Jobs older than {@code max-job-age} are dropped, so an agent that was down doesn't come back
- * and run a pile of old checks all at once.
- */
 @Component
 @ConditionalOnProperty(name = "pulsevigil.worker.enabled", havingValue = "true", matchIfMissing = true)
 public class CheckWorkerPool implements SmartLifecycle {
@@ -56,7 +49,6 @@ public class CheckWorkerPool implements SmartLifecycle {
         this.runner = runner;
         this.results = results;
         this.region = CheckRegions.validName(region);
-        // otherwise this worker waits on a queue the scheduler never fills, without any error
         if (!regions.all().contains(this.region)) {
             throw new IllegalStateException("CHECK_REGION '" + this.region + "' is not in CHECK_REGIONS "
                     + regions.all() + ". Add it there, or turn this worker off with PULSEVIGIL_WORKER_ENABLED=false.");
@@ -89,7 +81,6 @@ public class CheckWorkerPool implements SmartLifecycle {
         }
         running = false;
         try {
-            // let the dispatcher finish its current wait on Redis, so a job it just took still gets run
             dispatcher.join(pollTimeout.plus(RETRY_DELAY).toMillis());
             dispatcher.interrupt();
             executor.shutdown();
@@ -168,7 +159,6 @@ public class CheckWorkerPool implements SmartLifecycle {
         return job.scheduledAt() != null && job.scheduledAt().isBefore(Instant.now().minus(maxJobAge));
     }
 
-    // wait a little before retrying, so a Redis outage doesn't turn into a busy loop
     private boolean pause() {
         try {
             Thread.sleep(RETRY_DELAY);

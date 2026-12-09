@@ -21,15 +21,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * The dashboard's live connection at /ws/updates.
- * <p>
- * Browsers can't send an Authorization header when opening a WebSocket, and a token in the URL ends up
- * in logs, so the first message has to be {"type":"auth","token":"..."} with the same JWT the API uses.
- * Nothing is sent before that. A missing, wrong or late login closes the connection with 4001, and so
- * does the token expiring later on: the server closes it then, it doesn't wait for the client.
- * Messages after login are ignored.
- */
 public class LiveUpdatesHandler extends TextWebSocketHandler implements DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(LiveUpdatesHandler.class);
@@ -59,7 +50,6 @@ public class LiveUpdatesHandler extends TextWebSocketHandler implements Disposab
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        // Tomcat applies these while reading, nothing has been read yet at this point
         session.setTextMessageSizeLimit(LiveUpdatesConfig.MAX_INCOMING_MESSAGE_BYTES);
         session.setBinaryMessageSizeLimit(LiveUpdatesConfig.MAX_INCOMING_MESSAGE_BYTES);
         LiveSession live = new LiveSession(session, sendBufferLimit, sendTimeLimit, clock);
@@ -81,7 +71,6 @@ public class LiveUpdatesHandler extends TextWebSocketHandler implements Disposab
             live.close(UNAUTHORIZED);
             return;
         }
-        // the decoder allows a minute of clock skew, here the connection ends exactly at expiry
         Duration left = Duration.between(clock.instant(), jwt.getExpiresAt());
         if (!left.isPositive()) {
             log.debug("Live connection {} sent an expired token", live.id());
@@ -96,7 +85,6 @@ public class LiveUpdatesHandler extends TextWebSocketHandler implements Disposab
         log.debug("Live connection {} logged in as {}", live.id(), jwt.getSubject());
     }
 
-    // null if it's not a valid login. The token itself is never logged.
     private Jwt authenticate(String payload) {
         AuthMessage auth;
         try {
@@ -113,11 +101,9 @@ public class LiveUpdatesHandler extends TextWebSocketHandler implements Disposab
         try {
             jwt = jwtDecoder.decode(auth.token());
         } catch (JwtException e) {
-            // only the type: the token must never end up in a log
             log.debug("Live login with an invalid token ({})", e.getClass().getSimpleName());
             return null;
         }
-        // admins and viewers both see everything here, viewers can already read all of it through the API
         if (jwt.getExpiresAt() == null || SecurityConfig.rolesToAuthorities(jwt).isEmpty()) {
             log.debug("Live login token has no expiry or no known role");
             return null;
@@ -133,7 +119,6 @@ public class LiveUpdatesHandler extends TextWebSocketHandler implements Disposab
         }
     }
 
-    /** Passes an event (already JSON) to every logged-in connection on this instance. */
     public void broadcast(String json) {
         TextMessage message = new TextMessage(json);
         sessions.values().forEach(live -> live.sendIfAuthenticated(message));

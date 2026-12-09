@@ -28,11 +28,6 @@ public class CheckSchedulingService {
         this.metrics = metrics;
     }
 
-    /**
-     * Queues a job for every monitor that is due, once in every region, and moves its next check forward.
-     * Jobs go to Redis before the transaction commits. If the commit fails, a check can run twice,
-     * but a due check is never lost.
-     */
     @Transactional
     public int queueDueChecks(Instant now) {
         List<Monitor> due = monitors.findDueForUpdate(now, batchSize);
@@ -46,11 +41,9 @@ public class CheckSchedulingService {
         for (Monitor monitor : due) {
             monitor.scheduleNext(nextCheckAt(monitor.getNextCheckAt(), monitor.getIntervalSeconds(), now));
         }
-        // the number of monitors queued, not jobs (that's this times the number of regions)
         return due.size();
     }
 
-    // Stay on the monitor's interval, but after a pause start again from now instead of queueing old checks.
     static Instant nextCheckAt(Instant previous, int intervalSeconds, Instant now) {
         Instant next = previous.plusSeconds(intervalSeconds);
         return next.isAfter(now) ? next : now.plusSeconds(intervalSeconds);

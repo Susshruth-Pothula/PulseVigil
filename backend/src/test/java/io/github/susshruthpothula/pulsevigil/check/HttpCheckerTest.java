@@ -103,8 +103,6 @@ class HttpCheckerTest {
         assertThat(outcome.status()).isEqualTo(CheckStatus.DOWN);
         assertThat(outcome.statusCode()).isNull();
         assertThat(outcome.error()).isEqualTo("Timed out after 300 ms");
-        // The HTTP client's timeout can fire a few ms early (as low as 295 ms in repeated runs),
-        // so allow a bit under 300. Well below 2000 means it didn't wait for the slow response.
         assertThat(outcome.responseTimeMs()).isBetween(280, 1900);
     }
 

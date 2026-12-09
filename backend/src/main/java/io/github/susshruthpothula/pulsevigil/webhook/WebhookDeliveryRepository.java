@@ -14,13 +14,6 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
 
     long countByStatus(WebhookDelivery.Status status);
 
-    /**
-     * Waiting deliveries whose time has come, earliest first. SKIP LOCKED: rows another instance is claiming
-     * right now are left to it. Tests that run "in the past" never pick up real rows, those are due later.
-     *
-     * <p>A row waits while an older one for the same webhook and incident is being sent, so a newer alert
-     * can't overtake an older one that's still on its way (at most one request timeout).
-     */
     @Query(value = """
             SELECT d.id FROM webhook_deliveries d
             WHERE d.status = 'PENDING' AND d.next_attempt_at <= :now
@@ -44,7 +37,6 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
             """)
     int markSending(@Param("ids") Collection<Long> ids, @Param("now") Instant now);
 
-    /** Rows left in SENDING by an instance that stopped mid-send go back in the queue, if they have attempts left. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -57,7 +49,6 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
     int releaseStuck(@Param("before") Instant before, @Param("now") Instant now,
                      @Param("maxAttempts") int maxAttempts);
 
-    /** Same, but out of attempts: those are given up. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -70,28 +61,12 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
             """)
     int failStuck(@Param("before") Instant before, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
 
-    /**
-     * Whether a newer alert for the same webhook and incident already got through. Only a SENT one counts:
-     * then the receiver has a newer state and the older alert would only confuse it. A newer one that's
-     * still waiting or failed doesn't, the older one is still worth sending.
-     */
     boolean existsByWebhookIdAndIncidentIdAndIdGreaterThanAndStatus(Long webhookId, Long incidentId, Long id,
                                                                    WebhookDelivery.Status status);
 
-    /** Only one instance at a time looks for due reminders. Released when the transaction ends. */
     @Query(value = "SELECT pg_try_advisory_xact_lock(:key)", nativeQuery = true)
     boolean tryTransactionLock(@Param("key") long key);
 
-    /**
-     * Webhook and incident pairs that need a reminder now. The incident is open and not acknowledged, the
-     * webhook is enabled and has reminders on, and its reminder interval has passed since the later of
-     * <ul>
-     *   <li>when the incident was opened or last reopened, and</li>
-     *   <li>the newest delivery of any event to this webhook for this incident, whether it worked or not.</li>
-     * </ul>
-     * A pair that still has a delivery waiting or being sent never gets another one, and a monitor under
-     * maintenance gets none at all.
-     */
     @Query(value = """
             SELECT w.id AS "webhookId", i.id AS "incidentId"
             FROM incidents i

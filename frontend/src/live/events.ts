@@ -1,6 +1,3 @@
-// Messages from the backend's live connection (/ws/updates). They only say what changed:
-// pages reload the details from the API instead of trusting the event's contents.
-
 export type IncidentChange = 'OPENED' | 'REOPENED' | 'RESOLVED' | 'ACKNOWLEDGED'
 export type MonitorChange = 'CREATED' | 'UPDATED' | 'DELETED'
 
@@ -9,7 +6,6 @@ export type LiveEvent =
   | { type: 'incident.changed'; incidentId: number; monitorId: number; change: IncidentChange }
   | { type: 'monitor.changed'; monitorId: number; change: MonitorChange }
 
-// "ready" is the backend accepting the login: sent on every (re)connect, so pages catch up then
 export type LiveMessage = LiveEvent | { type: 'ready' }
 
 const INCIDENT_CHANGES: readonly string[] = ['OPENED', 'REOPENED', 'RESOLVED', 'ACKNOWLEDGED']
@@ -19,7 +15,6 @@ function isId(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
-// Anything that isn't one of the messages above (bad JSON, unknown type, missing ids) gives null.
 export function parseLiveMessage(data: unknown): LiveMessage | null {
   if (typeof data !== 'string') return null
   let body: unknown

@@ -21,10 +21,6 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistra
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Live updates for dashboards: listens on the Redis channel and passes events on to the WebSocket
- * connections of this instance. Off in the agents, they only publish.
- */
 @Configuration
 @EnableWebSocket
 @ConditionalOnBooleanProperty("pulsevigil.live.enabled")
@@ -32,8 +28,6 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
 
     public static final String PATH = "/ws/updates";
 
-    // clients only ever send the login message, so anything bigger is refused by Tomcat (close code 1009)
-    // while reading it, before it reaches our code, also after login. Set on each connection as it opens.
     static final int MAX_INCOMING_MESSAGE_BYTES = 4096;
 
     private final JwtDecoder jwtDecoder;
@@ -59,8 +53,6 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
         this.sendTimeLimit = sendTimeLimit;
     }
 
-    // Browsers don't apply the same-origin rule to WebSockets, the server has to. A wildcard would let any
-    // website open a connection, so it's refused on startup.
     static List<String> parseOrigins(String value) {
         List<String> origins = Arrays.stream(value.split(","))
                 .map(String::strip)
@@ -88,7 +80,6 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         WebSocketHandlerRegistration registration = registry.addHandler(liveUpdatesHandler(), PATH);
-        // with none set Spring only accepts the page's own origin (or no Origin header, i.e. not a browser)
         if (!allowedOrigins.isEmpty()) {
             registration.setAllowedOrigins(allowedOrigins.toArray(String[]::new));
         }

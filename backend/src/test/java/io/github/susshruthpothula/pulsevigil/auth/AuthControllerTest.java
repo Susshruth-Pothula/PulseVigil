@@ -29,7 +29,6 @@ class AuthControllerTest {
     @MockitoBean
     private AuthService service;
 
-    // SecurityConfig needs it for the API key filter; these requests use JWTs
     @MockitoBean
     private ApiKeyService apiKeys;
 
@@ -93,7 +92,6 @@ class AuthControllerTest {
     @Test
     void meWithATamperedTokenIs401() throws Exception {
         String token = tokens.issue("admin", Role.ADMIN).value();
-        // change one character of the signature
         char last = token.charAt(token.length() - 1);
         String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
 

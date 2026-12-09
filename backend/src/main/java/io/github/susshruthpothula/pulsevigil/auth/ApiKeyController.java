@@ -14,8 +14,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// Only reachable by an admin who logged in with a password (see SecurityConfig),
-// so there's always a JWT here.
 @RestController
 @RequestMapping("/api/api-keys")
 public class ApiKeyController {

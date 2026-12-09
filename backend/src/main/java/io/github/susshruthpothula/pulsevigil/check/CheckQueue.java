@@ -35,7 +35,6 @@ public class CheckQueue {
         return size == null ? 0 : size;
     }
 
-    /** Each region has its own list, so a check queued for one region is only run by that region's agents. */
     public String keyFor(String region) {
         return keyPrefix + ":" + region;
     }
@@ -48,10 +47,6 @@ public class CheckQueue {
         redis.opsForList().leftPushAll(keyFor(region), values);
     }
 
-    /**
-     * Waits up to {@code timeout} for the oldest job in this region's list. Jobs are pushed on the left and taken from the right,
-     * so they come out in the order they were queued.
-     */
     public Optional<CheckJob> take(String region, Duration timeout) {
         String value = redis.opsForList().rightPop(keyFor(region), timeout);
         if (value == null) {

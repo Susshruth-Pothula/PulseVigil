@@ -7,7 +7,6 @@ const LABELS: Record<LiveStatus, string> = {
   off: 'Offline, refreshing every 30 s',
 }
 
-// Shows whether the dashboard is getting live updates or falling back to refreshing on a timer.
 export function LiveBadge() {
   const { status } = useLive()
   return (

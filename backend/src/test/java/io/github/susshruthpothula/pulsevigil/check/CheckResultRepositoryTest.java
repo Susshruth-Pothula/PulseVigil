@@ -41,7 +41,6 @@ class CheckResultRepositoryTest {
 
     @AfterEach
     void tearDown() {
-        // check_results rows go with the monitor through ON DELETE CASCADE
         monitors.delete(monitor);
     }
 

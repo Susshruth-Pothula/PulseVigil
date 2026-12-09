@@ -54,7 +54,6 @@ class JwtRolesTest {
         return namesOf(SecurityConfig.jwtAuthenticationConverter().convert(builder.build()));
     }
 
-    // only the role authorities, nothing else Spring might add
     private static List<String> namesOf(Authentication authentication) {
         return authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)

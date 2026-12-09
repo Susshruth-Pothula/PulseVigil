@@ -70,7 +70,6 @@ class LiveSessionTest {
         }
     }
 
-    // the token ran out between the handler's check and here: no "ready", closed as unauthorized
     @Test
     void aTokenThatExpiredJustBeforeLoginGetsNoReady() throws Exception {
         LiveSession live = new LiveSession(socket, 1000, Duration.ofSeconds(5), clock);
@@ -91,7 +90,6 @@ class LiveSessionTest {
         live.authenticated(new TextMessage("x".repeat(40)), LATER);
         assertThat(sending.await(2, TimeUnit.SECONDS)).isTrue();
 
-        // 40 being sent + 40 waiting fits in 100, another 40 doesn't
         live.sendIfAuthenticated(new TextMessage("y".repeat(40)));
         verify(socket, never()).close(any());
         live.sendIfAuthenticated(new TextMessage("z".repeat(40)));
@@ -116,7 +114,6 @@ class LiveSessionTest {
         verify(socket, timeout(2000)).close(LiveSession.TOO_SLOW);
     }
 
-    // the thread passing on events is never the one that waits for a slow client
     @Test
     void aBlockedClientDoesntBlockTheCaller() throws Exception {
         CountDownLatch sending = blockSends();
@@ -169,7 +166,6 @@ class LiveSessionTest {
         verify(socket, never()).close(LiveSession.TOO_SLOW);
     }
 
-    // every send blocks until the test ends, the returned latch opens once the first one started
     private CountDownLatch blockSends() throws IOException {
         CountDownLatch sending = new CountDownLatch(1);
         doAnswer(invocation -> {

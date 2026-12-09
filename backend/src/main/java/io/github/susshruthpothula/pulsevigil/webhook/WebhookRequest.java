@@ -9,7 +9,6 @@ public record WebhookRequest(
         @NotBlank @Size(max = 100) String name,
         @NotBlank @Size(max = 2048) @WebhookUrl String url,
         Boolean enabled,
-        // null = no reminders
         @Min(5) @Max(1440) Integer reminderMinutes
 ) {
     boolean enabledOrDefault() {

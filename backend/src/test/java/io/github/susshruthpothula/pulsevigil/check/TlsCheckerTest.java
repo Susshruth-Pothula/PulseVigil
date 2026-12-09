@@ -30,10 +30,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Runs the checker against local TLS servers with certificates made by the JDK's keytool,
- * so the tests don't need the internet.
- */
 class TlsCheckerTest {
 
     private static final char[] PASSWORD = "changeit".toCharArray();
@@ -218,7 +214,6 @@ class TlsCheckerTest {
                 try (Socket socket = server.accept()) {
                     handler.handle(socket);
                 } catch (IOException e) {
-                    // the client closing early or a failed handshake is expected in some tests
                 }
             }
         });

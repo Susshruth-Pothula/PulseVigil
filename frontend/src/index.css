@@ -1,4 +1,3 @@
-/* Dark theme. Everything reads these variables, so a light theme later is just another set of values. */
 :root {
   --bg: #0f1115;
   --panel: #171a21;

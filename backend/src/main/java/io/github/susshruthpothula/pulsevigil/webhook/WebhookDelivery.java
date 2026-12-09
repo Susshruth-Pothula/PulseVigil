@@ -54,7 +54,6 @@ public class WebhookDelivery {
     @Column(name = "last_attempt_at")
     private Instant lastAttemptAt;
 
-    // only set while PENDING: when it may be sent (again)
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
 
@@ -78,7 +77,6 @@ public class WebhookDelivery {
         this.nextAttemptAt = null;
     }
 
-    /** Final: no more attempts. */
     void markFailed(Integer responseStatus, String error) {
         this.status = Status.FAILED;
         this.responseStatus = responseStatus;
@@ -86,7 +84,6 @@ public class WebhookDelivery {
         this.nextAttemptAt = null;
     }
 
-    /** This attempt failed, try again at {@code at}. Keeps the failure so it shows what's going on meanwhile. */
     void retryAt(Instant at, Integer responseStatus, String error) {
         this.status = Status.PENDING;
         this.responseStatus = responseStatus;

@@ -13,13 +13,6 @@ import javax.naming.directory.InitialDirContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * Looks up the A and AAAA records for a hostname. The query goes straight to a DNS server through the JDK's
- * built-in DNS client, so it isn't answered from the JVM's own lookup cache and the response time is real.
- *
- * <p>The server is {@code pulsevigil.checks.dns.server} (e.g. {@code 1.1.1.1}), or the machine's
- * configured DNS servers when that is empty.
- */
 @Component
 public class DnsChecker implements Checker {
 
@@ -47,8 +40,6 @@ public class DnsChecker implements Checker {
         DirContext context = null;
         try {
             context = new InitialDirContext(environment(job.timeoutMs()));
-            // ask for A first and AAAA only if needed; asking for both at once sends an ANY query,
-            // which many servers no longer answer properly
             if (hasRecords(context, host, "A") || hasRecords(context, host, "AAAA")) {
                 return CheckOutcome.up(elapsedMs(start), null);
             }
@@ -97,7 +88,6 @@ public class DnsChecker implements Checker {
             try {
                 context.close();
             } catch (NamingException ignored) {
-                // nothing useful to do if closing fails
             }
         }
     }

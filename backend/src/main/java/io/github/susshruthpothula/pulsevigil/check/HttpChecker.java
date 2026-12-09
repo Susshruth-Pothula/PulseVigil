@@ -10,10 +10,6 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import org.springframework.stereotype.Component;
 
-/**
- * Sends a GET request to the monitor's URL and follows redirects.
- * Without an expected status, any 2xx or 3xx response counts as up.
- */
 @Component
 public class HttpChecker implements Checker {
 
@@ -70,7 +66,6 @@ public class HttpChecker implements Checker {
         return (int) ((System.nanoTime() - start) / 1_000_000);
     }
 
-    // some IOExceptions (e.g. connection refused) have no message, so fall back to the exception name
     private static String describe(IOException e) {
         String message = e.getMessage();
         return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;

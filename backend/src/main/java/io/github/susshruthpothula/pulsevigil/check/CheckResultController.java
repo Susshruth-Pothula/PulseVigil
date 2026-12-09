@@ -15,9 +15,6 @@ public class CheckResultController {
         this.service = service;
     }
 
-    /**
-     * Latest results for one monitor, newest first. {@code limit} is kept between 1 and 500.
-     */
     @GetMapping("/api/monitors/{monitorId}/results")
     public List<CheckResultResponse> latest(@PathVariable long monitorId,
                                             @RequestParam(defaultValue = "" + CheckResultService.DEFAULT_LIMIT) int limit) {

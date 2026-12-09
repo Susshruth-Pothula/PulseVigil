@@ -9,10 +9,6 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
-/**
- * Majority vote over the latest result from each region. The rules are written down as tests in
- * {@code MajorityQuorumTest}. Nothing calls this yet, incidents start using it later.
- */
 @Component
 public class MajorityQuorum implements OutageQuorum {
 
@@ -26,7 +22,6 @@ public class MajorityQuorum implements OutageQuorum {
         }
         Instant windowStart = now.minus(window);
 
-        // one vote per region: its latest result in the window
         Map<String, RegionResult> latest = new HashMap<>();
         for (RegionResult result : results) {
             if (!regions.contains(result.region()) || !result.checkedAt().isAfter(windowStart)) {

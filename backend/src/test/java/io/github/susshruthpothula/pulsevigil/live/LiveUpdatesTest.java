@@ -58,7 +58,6 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
-// A real server and real WebSocket clients, with events going through the local Redis.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "pulsevigil.live.auth-timeout=1s")
 class LiveUpdatesTest {
@@ -119,13 +118,9 @@ class LiveUpdatesTest {
                 client.session.close();
             }
         }
-        // results and incidents go with the monitor through ON DELETE CASCADE
         createdMonitors.stream().filter(monitors::existsById).forEach(monitors::deleteById);
-        // their API keys go with them
         users.deleteAllById(createdUsers);
     }
-
-    // --- logging in ---
 
     @Test
     void aViewerCanLogIn() throws Exception {
@@ -172,7 +167,6 @@ class LiveUpdatesTest {
         assertRefused("[1, 2]");
     }
 
-    // API keys are for scripts, the live connection only takes a login token (also not from the handshake header)
     @Test
     void anApiKeyIsRefused() throws Exception {
         User owner = users.save(new User("live-key-owner", "not-a-real-hash", Role.ADMIN));
@@ -196,7 +190,6 @@ class LiveUpdatesTest {
         assertThat(client.messages).isEmpty();
     }
 
-    // the JWT decoder allows a minute of clock skew, the live connection doesn't
     @Test
     void anExpiredTokenIsRefusedEvenWithinTheDecodersClockSkew() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
@@ -209,7 +202,6 @@ class LiveUpdatesTest {
         Instant expiresAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(2);
         TestClient client = loggedIn(token(jwtEncoder, expiresAt.minusSeconds(3600), expiresAt, List.of("VIEWER")));
 
-        // the client does nothing, the server closes it
         CloseStatus status = client.awaitClose();
 
         assertThat(status.getCode()).isEqualTo(LiveUpdatesHandler.UNAUTHORIZED.getCode());
@@ -229,7 +221,6 @@ class LiveUpdatesTest {
         assertThat(client.session.isOpen()).isTrue();
     }
 
-    // the handler forgets connections however they end: by the client, refused, or closed for expiry
     @Test
     void closedConnectionsAreForgotten() throws Exception {
         awaitOpenConnections(0);
@@ -246,8 +237,6 @@ class LiveUpdatesTest {
 
         awaitOpenConnections(0);
     }
-
-    // --- what comes in from clients ---
 
     @Test
     void anOversizedMessageIsRefusedBeforeLogin() throws Exception {
@@ -267,7 +256,6 @@ class LiveUpdatesTest {
 
     @Test
     void aLoginMessageUnderTheLimitIsFine() throws Exception {
-        // padded close to the limit, so the limit isn't accidentally much lower than intended
         String token = viewerToken();
         String padding = " ".repeat(LiveUpdatesConfig.MAX_INCOMING_MESSAGE_BYTES - auth(token).length() - 10);
         TestClient client = connect(null);
@@ -275,8 +263,6 @@ class LiveUpdatesTest {
 
         assertThat(client.next()).isEqualTo("{\"type\":\"ready\"}");
     }
-
-    // --- origins ---
 
     @Test
     void anotherSiteCantOpenTheConnection() {
@@ -292,8 +278,6 @@ class LiveUpdatesTest {
         assertThat(client.next()).isEqualTo("{\"type\":\"ready\"}");
     }
 
-    // --- events ---
-
     @Test
     void eventsPublishedToRedisReachLoggedInClients() throws Exception {
         TestClient first = loggedIn(viewerToken());
@@ -306,7 +290,6 @@ class LiveUpdatesTest {
         assertThat(second.nextMatching(event::equals)).isEqualTo(event);
     }
 
-    // the other side of the agent test: here the backend does listen (so that check can't pass by accident)
     @Test
     void theBackendSubscribesToTheChannel() {
         assertThat(LiveUpdatesConfigTest.subscribers(redis, channel)).isPositive();
@@ -319,7 +302,6 @@ class LiveUpdatesTest {
 
         String event = "{\"type\":\"test.event\",\"n\":3}";
         redis.convertAndSend(channel, event);
-        // once the logged-in one has it, the broadcast is done
         watcher.nextMatching(event::equals);
         waiting.send(auth(viewerToken()));
 
@@ -355,7 +337,6 @@ class LiveUpdatesTest {
         MonitorResponse committed = monitorService.create(request("Committed"));
         createdMonitors.add(committed.id());
 
-        // events arrive in order, so once the committed one is here the rolled back one would have been too
         String first = client.nextMatching(monitorEvent(rolledBack).or(monitorEvent(committed.id())));
         assertThat(JsonPath.<Integer>read(first, "$.monitorId").longValue()).isEqualTo(committed.id());
         assertThat(monitors.existsById(rolledBack)).isFalse();
@@ -378,7 +359,6 @@ class LiveUpdatesTest {
                 .containsEntry("status", "DOWN")
                 .containsEntry("responseTimeMs", 120)
                 .containsKey("checkedAt");
-        // the error text isn't sent, dashboards fetch it from the API
         assertThat(event).doesNotContain("Service unavailable");
     }
 
@@ -396,8 +376,6 @@ class LiveUpdatesTest {
         assertThat(JsonPath.<String>read(event, "$.change")).isEqualTo("ACKNOWLEDGED");
         assertThat(JsonPath.<Integer>read(event, "$.monitorId").longValue()).isEqualTo(monitor.id());
     }
-
-    // --- helpers ---
 
     private void assertRefused(String loginMessage) throws Exception {
         TestClient client = connect(null);
@@ -494,7 +472,6 @@ class LiveUpdatesTest {
             return message;
         }
 
-        // skips anything else, e.g. events from other tests that are still on their way
         String nextMatching(Predicate<String> wanted) throws InterruptedException {
             long deadline = System.nanoTime() + WAIT.toNanos();
             while (System.nanoTime() < deadline) {

@@ -239,7 +239,6 @@ describe('roles', () => {
     })
     renderAt('/monitors/new')
 
-    // wait for the list's final, loaded state rather than a heading that exists while it loads
     expect(await screen.findByText('No monitors yet')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Monitors' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'New monitor' })).not.toBeInTheDocument()

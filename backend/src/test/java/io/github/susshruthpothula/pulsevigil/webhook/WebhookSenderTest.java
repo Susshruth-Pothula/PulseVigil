@@ -32,11 +32,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.PlatformTransactionManager;
 
-// Sends real requests to a local HTTP server and checks what's saved for each delivery.
 @SpringBootTest
 class WebhookSenderTest {
 
-    // the sender only takes rows due by "now", so with a date this old it only sees this test's rows
     private static final Instant NOW = Instant.parse("2000-01-01T12:00:00Z");
 
     @Autowired
@@ -58,7 +56,6 @@ class WebhookSenderTest {
     private PlatformTransactionManager transactionManager;
 
     private final List<Received> received = new CopyOnWriteArrayList<>();
-    // the server answers with these in order, then 200
     private final Queue<Reply> replies = new ConcurrentLinkedQueue<>();
     private volatile String slowBody;
     private HttpServer server;
@@ -79,7 +76,6 @@ class WebhookSenderTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/hook", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            // a slow request is only counted once it's done, like a receiver that processes in order of finishing
             if (body.equals(slowBody)) {
                 try {
                     Thread.sleep(500);
@@ -141,7 +137,6 @@ class WebhookSenderTest {
         long timestamp = Long.parseLong(request.headers().getFirst(WebhookSender.TIMESTAMP_HEADER));
         assertThat(request.headers().getFirst(WebhookSender.SIGNATURE_HEADER))
                 .isEqualTo(WebhookSigner.sign("whsec_sender_test", timestamp, request.body()));
-        // the secret itself never goes over the wire
         assertThat(request.headers().values().toString()).doesNotContain("whsec_sender_test");
     }
 
@@ -171,7 +166,6 @@ class WebhookSenderTest {
         assertThat(attempts("retry")).isEqualTo(1);
         assertThat(attempts("failed")).isZero();
 
-        // not due yet
         assertThat(sender.sendPending(NOW.plusSeconds(29))).isZero();
 
         assertThat(sender.sendPending(NOW.plusSeconds(30))).isEqualTo(1);
@@ -180,7 +174,6 @@ class WebhookSenderTest {
         assertThat(sent.getAttempts()).isEqualTo(2);
         assertThat(sent.getError()).isNull();
         assertThat(received).hasSize(2);
-        // same delivery id both times, so the receiver can drop a duplicate
         assertThat(received).extracting(request -> request.headers().getFirst(WebhookSender.DELIVERY_HEADER))
                 .containsOnly(String.valueOf(delivery.getId()));
     }
@@ -204,7 +197,6 @@ class WebhookSenderTest {
         assertThat(failed.getAttempts()).isEqualTo(6);
         assertThat(failed.getError()).isEqualTo("HTTP 503 (gave up after 6 attempts)");
         assertThat(failed.getNextAttemptAt()).isNull();
-        // about 30s + 2m + 8m + 32m + 1h after the first attempt
         assertThat(failed.getLastAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(102).plusSeconds(30)));
         assertThat(sender.sendPending(at.plus(Duration.ofDays(1)))).isZero();
         assertThat(received).hasSize(6);
@@ -243,7 +235,6 @@ class WebhookSenderTest {
         assertThat(reload(delivery).getError()).isEqualTo("HTTP 429");
     }
 
-    // on a 500 a Retry-After isn't promised to mean anything, so our own backoff is used
     @Test
     void retryAfterOnOtherStatusesIsIgnored() {
         replies.add(new Reply(500, "600"));
@@ -309,8 +300,6 @@ class WebhookSenderTest {
         assertThat(meters.find("pulsevigil.webhook.delivery").timer()).isNull();
     }
 
-    // "opened" kept failing and "resolved" got through meanwhile. Sending "opened" now would make it look down
-    // again, and the receiver already has the newer state.
     @Test
     void olderAlertIsDroppedOnceANewerOneWasSent() {
         replies.add(new Reply(500, null));
@@ -331,7 +320,6 @@ class WebhookSenderTest {
         assertThat(attempts("failed")).isZero();
     }
 
-    // "resolved" was refused for good, so the receiver has nothing newer. "opened" is still worth getting through.
     @Test
     void olderAlertKeepsRetryingWhenTheNewerOneFailed() {
         replies.add(new Reply(500, null));
@@ -349,7 +337,6 @@ class WebhookSenderTest {
                 .containsExactly(body("opened"), body("resolved"), body("opened"));
     }
 
-    // both failing: a newer one that's only waiting doesn't stop the older one, and they still arrive in order
     @Test
     void olderAlertIsNotDroppedForANewerOneThatIsStillWaiting() {
         replies.add(new Reply(500, null));
@@ -369,7 +356,6 @@ class WebhookSenderTest {
                 .containsExactly(body("opened"), body("resolved"), body("opened"), body("resolved"));
     }
 
-    // "opened" and "resolved" are both waiting when "reopened" gets through: neither is worth sending any more
     @Test
     void aSentAlertDropsEveryOlderOneStillWaiting() {
         replies.add(new Reply(500, null));
@@ -390,7 +376,6 @@ class WebhookSenderTest {
                 .containsExactly(body("opened"), body("resolved"), body("reopened"));
     }
 
-    // a reminder that was dropped (never sent) is not a newer state the receiver has
     @Test
     void aDroppedNewerAlertDoesNotSupersede() {
         replies.add(new Reply(500, null));
@@ -405,8 +390,6 @@ class WebhookSenderTest {
         assertThat(reload(opened).getStatus()).isEqualTo(WebhookDelivery.Status.SENT);
     }
 
-    // Due in the same batch: the older one goes first and the newer one only after it finished, even when the
-    // older one is slow. Sent side by side, "resolved" would arrive first here.
     @Test
     void alertsForTheSameIncidentInOneBatchGoInOrder() {
         slowBody = body("opened");
@@ -418,7 +401,6 @@ class WebhookSenderTest {
         assertThat(received).extracting(Received::body).containsExactly(body("opened"), body("resolved"));
     }
 
-    // an older alert still on its way holds the newer one back until it's done
     @Test
     void newerAlertWaitsWhileAnOlderOneIsBeingSent() {
         WebhookDelivery older = queue(NOW.minusSeconds(30), WebhookEvent.OPENED, body("opened"));
@@ -465,7 +447,6 @@ class WebhookSenderTest {
         assertThat(received).isEmpty();
     }
 
-    // queued before the window started, sent after: checked again right before sending
     @Test
     void reminderIsNotSentOnceMaintenanceHasStarted() {
         WebhookDelivery reminder = queue(NOW.minusSeconds(30), WebhookEvent.REMINDER, "{}");
@@ -482,7 +463,6 @@ class WebhookSenderTest {
         assertThat(received).isEmpty();
     }
 
-    // only reminders are held back: a resolved alert is good news, and an opened one was a real outage before
     @Test
     void otherAlertsAreStillSentDuringMaintenance() {
         WebhookDelivery resolved = queue(NOW.minusSeconds(30), WebhookEvent.RESOLVED, body("resolved"));
@@ -537,7 +517,6 @@ class WebhookSenderTest {
         assertThat(received).isEmpty();
     }
 
-    // by when they're due, not by id: a retry that's due earlier goes before a newer row
     @Test
     void dueDeliveriesGoEarliestFirst() throws IOException {
         Incident second = resolvedIncident(NOW.minusSeconds(50), NOW.minusSeconds(40));
@@ -546,7 +525,6 @@ class WebhookSenderTest {
         WebhookDelivery dueEarlier = queue(NOW.minusSeconds(20), WebhookEvent.OPENED, "{\"n\":1}");
         assertThat(dueEarlier.getId()).isGreaterThan(dueLater.getId());
         sender.close();
-        // one at a time, so the order of the requests shows the order they were taken in
         sender = new WebhookSender(deliveries, webhooks, incidents, maintenance, transactionManager, 1,
                 Duration.ofMinutes(5), client(true), policy(), new PulsevigilMetrics(meters));
 
@@ -571,12 +549,10 @@ class WebhookSenderTest {
                 Duration.ofSeconds(2), Duration.ofSeconds(3));
     }
 
-    // the real defaults, without jitter so the times are exact
     private static WebhookRetryPolicy policy() {
         return new WebhookRetryPolicy(6, Duration.ofSeconds(30), 4, Duration.ofHours(1), () -> 0.5);
     }
 
-    // a monitor can only have one open incident, so extra ones are saved already resolved
     private Incident resolvedIncident(Instant startedAt, Instant resolvedAt) {
         Incident extra = new Incident(monitor.getId(), startedAt, 2, 2, "y");
         extra.resolve(resolvedAt);

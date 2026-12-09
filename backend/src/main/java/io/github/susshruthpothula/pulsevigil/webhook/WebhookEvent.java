@@ -12,7 +12,6 @@ public enum WebhookEvent {
         this.value = value;
     }
 
-    /** The name receivers see, in the body and the X-PulseVigil-Event header. */
     public String value() {
         return value;
     }

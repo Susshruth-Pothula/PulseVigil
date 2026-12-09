@@ -11,8 +11,6 @@ import java.lang.annotation.Target;
 import java.net.URI;
 import java.net.URISyntaxException;
 
-// An absolute http or https URL with a host and no user:password@ part.
-// Null passes, @NotBlank takes care of that.
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
 @Constraint(validatedBy = WebhookUrl.Validator.class)

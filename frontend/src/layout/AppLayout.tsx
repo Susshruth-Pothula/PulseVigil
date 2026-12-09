@@ -3,7 +3,6 @@ import { useAuth } from '../auth/context.ts'
 import { LiveBadge } from '../live/LiveBadge.tsx'
 import { Logo } from './Logo.tsx'
 
-// The shell around every logged-in page: sidebar on the left, page content on the right.
 export function AppLayout() {
   const { user, logout } = useAuth()
   const isAdmin = user?.roles.includes('ADMIN') ?? false

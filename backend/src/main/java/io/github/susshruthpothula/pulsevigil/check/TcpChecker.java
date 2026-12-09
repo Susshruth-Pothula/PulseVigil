@@ -8,10 +8,6 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import org.springframework.stereotype.Component;
 
-/**
- * Checks that a TCP port accepts connections, e.g. a database or mail server.
- * The target is {@code host:port}. The connection is closed straight away without sending anything.
- */
 @Component
 public class TcpChecker implements Checker {
 

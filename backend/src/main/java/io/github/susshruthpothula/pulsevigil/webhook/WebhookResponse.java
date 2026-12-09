@@ -2,7 +2,6 @@ package io.github.susshruthpothula.pulsevigil.webhook;
 
 import java.time.Instant;
 
-// Never has the secret, see CreatedWebhookResponse for the one time it's shown.
 public record WebhookResponse(
         Long id,
         String name,
@@ -23,7 +22,6 @@ public record WebhookResponse(
                 webhook.getUpdatedAt());
     }
 
-    // the URL can have a token in it, so it stays out of logs too
     @Override
     public String toString() {
         return "WebhookResponse[id=" + id + ", name=" + name + ", enabled=" + enabled + "]";

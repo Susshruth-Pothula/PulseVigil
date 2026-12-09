@@ -58,7 +58,6 @@ class InitialUserCreatorTest {
 
         assertThatThrownBy(() -> new InitialUserCreator(users, encoder, "admin", "short").run(null))
                 .isInstanceOf(IllegalStateException.class)
-                // the error must not echo the password back into the logs
                 .hasMessageNotContaining("short");
         verify(users, never()).save(any());
     }

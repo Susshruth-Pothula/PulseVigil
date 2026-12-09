@@ -13,11 +13,6 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
-/**
- * One open dashboard connection. Messages are queued and sent one at a time on a virtual thread,
- * so a slow client never holds up the thread passing events to everyone else.
- * A client that falls behind (too much waiting, or one send taking too long) is disconnected.
- */
 final class LiveSession {
 
     private static final Logger log = LoggerFactory.getLogger(LiveSession.class);
@@ -29,7 +24,6 @@ final class LiveSession {
     private final Duration sendTimeLimit;
     private final Clock clock;
 
-    // all guarded by this
     private final Deque<TextMessage> pending = new ArrayDeque<>();
     private int pendingBytes;
     private boolean draining;
@@ -53,7 +47,6 @@ final class LiveSession {
         return authenticated;
     }
 
-    /** The auth timeout before login, the token's expiry after. Setting a new one cancels the old one. */
     synchronized void setTimer(ScheduledFuture<?> next) {
         if (timer != null) {
             timer.cancel(false);
@@ -65,10 +58,6 @@ final class LiveSession {
         timer = next;
     }
 
-    /**
-     * Queues the welcome message first, so no event can get in before it. The expiry is checked again here,
-     * under the same lock, so a token that ran out after the handler looked at it can't get "ready".
-     */
     synchronized void authenticated(TextMessage ready, Instant expiresAt) {
         if (closed) {
             return;
@@ -87,7 +76,6 @@ final class LiveSession {
         }
     }
 
-    // caller holds the lock
     private void enqueue(TextMessage message) {
         if (closed) {
             return;
@@ -132,7 +120,6 @@ final class LiveSession {
         }
     }
 
-    /** Safe to call more than once and from any thread. Closing itself happens on another thread. */
     synchronized void close(CloseStatus status) {
         if (closed) {
             return;
@@ -147,7 +134,6 @@ final class LiveSession {
         });
     }
 
-    /** The connection is already gone, so only the queue and timer are dropped. */
     synchronized void closed() {
         if (!closed) {
             markClosed();

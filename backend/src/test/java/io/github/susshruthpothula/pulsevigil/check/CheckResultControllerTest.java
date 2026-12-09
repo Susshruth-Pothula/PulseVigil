@@ -35,7 +35,6 @@ class CheckResultControllerTest {
     @MockitoBean
     private CheckResultService service;
 
-    // SecurityConfig needs it for the API key filter; these requests use JWTs
     @MockitoBean
     private ApiKeyService apiKeys;
 

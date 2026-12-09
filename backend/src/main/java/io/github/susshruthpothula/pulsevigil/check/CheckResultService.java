@@ -39,14 +39,12 @@ public class CheckResultService {
         try {
             results.save(result);
         } catch (DataIntegrityViolationException e) {
-            // the monitor can be deleted while its job is still in the queue
             if (!monitors.existsById(job.monitorId())) {
                 log.debug("Skipping result for monitor {}, it was deleted", job.monitorId());
                 return;
             }
             throw e;
         }
-        // not in a transaction here: save() has committed already, so the live event goes out straight away
         events.publishEvent(new LiveEvent.CheckResult(job.monitorId(), region, outcome.status(),
                 outcome.responseTimeMs(), result.getCheckedAt()));
     }

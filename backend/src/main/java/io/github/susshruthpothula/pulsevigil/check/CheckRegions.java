@@ -7,10 +7,6 @@ import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/**
- * The regions every check runs from. The scheduler queues each due check once per region,
- * and each checker agent only takes the checks for its own region.
- */
 @Component
 public class CheckRegions {
 
@@ -35,7 +31,6 @@ public class CheckRegions {
         return all;
     }
 
-    /** Region names end up in Redis keys and in the database, so keep them short and plain. */
     static String validName(String region) {
         String name = region == null ? "" : region.strip();
         if (!NAME.matcher(name).matches()) {

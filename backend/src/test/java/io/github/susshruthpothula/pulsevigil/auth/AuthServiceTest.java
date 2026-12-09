@@ -19,7 +19,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class AuthServiceTest {
 
-    // low BCrypt strength keeps the test fast
     private final BCryptPasswordEncoder encoder = spy(new BCryptPasswordEncoder(4));
     private final UserRepository users = mock(UserRepository.class);
     private final TokenService tokens = mock(TokenService.class);
@@ -66,7 +65,6 @@ class AuthServiceTest {
         assertThatThrownBy(() -> service.login(new LoginRequest("nobody", "whatever")))
                 .isInstanceOf(InvalidLoginException.class)
                 .hasMessage("Invalid username or password");
-        // the dummy hash check is what keeps the timing close to a wrong-password login
         verify(encoder).matches(eq("whatever"), anyString());
         verify(tokens, never()).issue(anyString(), any());
     }

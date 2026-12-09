@@ -27,7 +27,6 @@ class CheckSchedulingServiceTest {
     private static final String EU = "eu-test";
     private static final String US = "us-test";
 
-    // Far in the past, so monitors already in a local dev database are never due in these tests.
     private static final Instant NOW = Instant.parse("2000-01-01T00:01:00Z");
 
     @Autowired

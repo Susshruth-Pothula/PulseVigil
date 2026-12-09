@@ -23,7 +23,6 @@ public class User {
     @Column(nullable = false, unique = true, length = 50)
     private String username;
 
-    // BCrypt hash, never the password itself
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
@@ -48,7 +47,6 @@ public class User {
         createdAt = Instant.now();
     }
 
-    // usernames are stored lowercase so "Admin" and "admin" are the same user
     static String normalize(String username) {
         return username.strip().toLowerCase(Locale.ROOT);
     }

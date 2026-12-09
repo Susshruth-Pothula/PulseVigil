@@ -35,7 +35,6 @@ class ApiKeyServiceTest {
         String first = service.generateKey();
         String second = service.generateKey();
 
-        // "pv_" + 32 random bytes in URL-safe base64 without padding (43 characters)
         assertThat(first).matches("pv_[A-Za-z0-9_-]{43}");
         assertThat(first).isNotEqualTo(second);
     }

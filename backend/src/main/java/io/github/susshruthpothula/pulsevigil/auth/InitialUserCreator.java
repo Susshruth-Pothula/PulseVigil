@@ -9,8 +9,6 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-// There's no sign-up endpoint, so the first user comes from ADMIN_USERNAME / ADMIN_PASSWORD
-// when the app starts with an empty users table.
 @Component
 public class InitialUserCreator implements ApplicationRunner {
 

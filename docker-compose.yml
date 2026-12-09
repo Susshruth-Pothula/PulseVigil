@@ -3,13 +3,10 @@ x-agent-env: &agent-env
   DB_USER: ${DB_USER:-pulsevigil}
   DB_PASSWORD: ${DB_PASSWORD:-pulsevigil}
   REDIS_HOST: redis
-  # Same list the backend needs. An agent won't start if its own CHECK_REGION isn't in it.
   CHECK_REGIONS: ${CHECK_REGIONS:-eu-central,us-east,ap-south}
-  # agents only run checks, the main backend queues them, handles incidents and deletes old data
   PULSEVIGIL_SCHEDULER_ENABLED: "false"
   PULSEVIGIL_INCIDENTS_ENABLED: "false"
   PULSEVIGIL_RETENTION_ENABLED: "false"
-  # agents publish their check results for dashboards but don't serve the live connection
   PULSEVIGIL_LIVE_ENABLED: "false"
 
 x-agent: &agent
@@ -50,9 +47,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # Checker agents, one per region. They only start with `docker compose --profile agents up`.
-  # They run the same backend image with the scheduler off, take the checks for their own region
-  # from Redis and save the results to Postgres. All three run on this machine, so the regions are only names.
   agent-eu-central:
     <<: *agent
     environment:

@@ -40,7 +40,6 @@ class LiveEventPublisherTest {
                 "{\"type\":\"monitor.changed\",\"monitorId\":7,\"change\":\"DELETED\"}");
     }
 
-    // a check or an incident never waits for Redis, and a Redis error never reaches them
     @Test
     void aSlowOrBrokenRedisDoesntReachTheCaller() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
@@ -54,10 +53,8 @@ class LiveEventPublisherTest {
             publisher.publish(new LiveEvent.MonitorChanged(i, MonitorChange.UPDATED));
         }
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(1));
-        // one is being sent, QUEUE_SIZE wait, the rest are counted as dropped
         assertThat(publisher.droppedEvents()).isEqualTo(49);
 
-        // the failures stay on the sending thread, the next event is still tried
         release.countDown();
         verify(redis, timeout(2000).atLeast(2)).convertAndSend(eq("events"), anyString());
         publisher.destroy();

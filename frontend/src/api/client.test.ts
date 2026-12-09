@@ -79,7 +79,6 @@ describe('apiFetch', () => {
       fieldErrors: {},
     })
     await expect(apiFetch('/api/monitors')).rejects.toMatchObject({ status: 500, message: 'Database is down' })
-    // neither of these ends the session
     expect(handler).not.toHaveBeenCalled()
     expect(sessionStore.get()?.token).toBe('abc')
   })

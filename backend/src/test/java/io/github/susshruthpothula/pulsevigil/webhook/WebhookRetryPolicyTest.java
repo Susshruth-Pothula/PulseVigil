@@ -14,7 +14,6 @@ class WebhookRetryPolicyTest {
 
     private static final Instant NOW = Instant.parse("2026-12-03T16:00:00Z");
 
-    // 0.5 is the middle of the jitter range, so no jitter
     private final WebhookRetryPolicy policy = policy(() -> 0.5);
 
     @Test
@@ -23,7 +22,6 @@ class WebhookRetryPolicyTest {
         assertThat(policy.nextAttempt(2, NOW, null)).contains(NOW.plus(Duration.ofMinutes(2)));
         assertThat(policy.nextAttempt(3, NOW, null)).contains(NOW.plus(Duration.ofMinutes(8)));
         assertThat(policy.nextAttempt(4, NOW, null)).contains(NOW.plus(Duration.ofMinutes(32)));
-        // 128 minutes, capped at an hour
         assertThat(policy.nextAttempt(5, NOW, null)).contains(NOW.plus(Duration.ofHours(1)));
     }
 
@@ -35,7 +33,7 @@ class WebhookRetryPolicyTest {
 
     @Test
     void jitterStaysWithinTwentyPercent() {
-        assertThat(policy(() -> 0.0).backoff(2)).isEqualTo(Duration.ofSeconds(96));    // 120 s - 20%
+        assertThat(policy(() -> 0.0).backoff(2)).isEqualTo(Duration.ofSeconds(96));
         assertThat(policy(() -> 0.9999).backoff(2)).isBetween(Duration.ofSeconds(143), Duration.ofSeconds(144));
     }
 
@@ -64,7 +62,6 @@ class WebhookRetryPolicyTest {
     void retryAfterAsAnHttpDate() {
         assertThat(WebhookRetryPolicy.parseRetryAfter("Thu, 03 Dec 2026 16:01:30 GMT", NOW))
                 .isEqualTo(Duration.ofSeconds(90));
-        // already passed
         assertThat(WebhookRetryPolicy.parseRetryAfter("Thu, 03 Dec 2026 15:00:00 GMT", NOW)).isEqualTo(Duration.ZERO);
     }
 

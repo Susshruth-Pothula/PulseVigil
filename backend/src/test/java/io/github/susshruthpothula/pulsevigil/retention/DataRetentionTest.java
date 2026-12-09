@@ -24,10 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/**
- * Runs the retention with a fixed "now" in the year 2000, so it only ever drops chunks from 2000 and before,
- * never real data in a local dev database. The background job is off in tests, nothing else drops chunks.
- */
 @SpringBootTest
 class DataRetentionTest {
 
@@ -88,7 +84,6 @@ class DataRetentionTest {
         result(OLD);
         refreshHourly();
 
-        // raw results from then are gone, their hourly rollup isn't
         retention.dropOldData(Instant.parse("2000-03-01T00:00:00Z"));
 
         assertThat(checkedAt()).isEmpty();

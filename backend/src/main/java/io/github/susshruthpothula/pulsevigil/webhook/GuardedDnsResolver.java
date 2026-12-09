@@ -8,13 +8,6 @@ import java.util.List;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.SystemDefaultDnsResolver;
 
-/**
- * Looks up a webhook's host and checks every address before the HTTP client may connect.
- * The client connects to the addresses returned here and doesn't look the host up again, so a DNS answer
- * that changes between "check" and "connect" (DNS rebinding) can't send the request somewhere else.
- *
- * <p>If any address of a host is not allowed, the whole host is refused, not just that address.
- */
 final class GuardedDnsResolver implements DnsResolver {
 
     private final DnsResolver delegate;
@@ -48,7 +41,6 @@ final class GuardedDnsResolver implements DnsResolver {
         return Arrays.stream(resolve(host)).map(address -> new InetSocketAddress(address, port)).toList();
     }
 
-    // no reverse lookups, the name we were given is the name we use
     @Override
     public String resolveCanonicalHostname(String host) {
         return host;

@@ -14,8 +14,6 @@ spring:
   task:
     scheduling:
       pool:
-        # the scheduler, incident detector and webhook jobs each get a thread, so a slow webhook
-        # doesn't hold up checks or incidents
         size: 4
   data:
     redis:
@@ -23,7 +21,6 @@ spring:
       port: ${REDIS_PORT:6379}
 
 pulsevigil:
-  # Every due check is queued once for each of these regions (comma-separated).
   regions: ${CHECK_REGIONS:local}
   scheduler:
     enabled: true
@@ -31,66 +28,44 @@ pulsevigil:
     batch-size: 100
   worker:
     enabled: true
-    # the region this instance runs checks for, should be one of pulsevigil.regions
     region: ${CHECK_REGION:local}
     concurrency: 20
     poll-timeout: 2s
-    # checks that waited in the queue longer than this are skipped, the next one comes soon anyway
     max-job-age: 5m
   queue:
-    # each region gets its own list, e.g. pulsevigil:checks:local
     key: pulsevigil:checks
   incidents:
-    # opens and resolves incidents from the regions' results, only in the main backend
     enabled: true
     evaluate-interval-ms: 10000
-    # going down again this soon after recovering reopens the same incident (0 turns it off)
     flap-cooldown: 5m
   retention:
-    # deletes old check results and hourly rollups, only in the main backend. Daily rollups are kept indefinitely.
     enabled: true
     initial-delay-ms: 60000
     run-interval-ms: 3600000
-    # at least 3 and 4 days: longer than the rollups look back when they refresh (see V14)
     raw: 7d
     hourly: 90d
   live:
-    # dashboards connect to /ws/updates for live events, off in the agents (they only publish)
     enabled: true
-    # every instance publishes here and the ones with live updates on pass the events on
     channel: pulsevigil:events
-    # other sites allowed to open the live connection (comma-separated, no wildcards).
-    # Empty means only the page's own origin.
     allowed-origins: ${LIVE_ALLOWED_ORIGINS:}
-    # the first message has to log in within this time
     auth-timeout: 5s
-    # a dashboard with more than this many bytes waiting, or one send stuck this long, gets disconnected
     send-buffer-limit: 65536
     send-time-limit: 5s
   status-page:
-    # shown at the top of the public status page (/status)
     title: ${STATUS_PAGE_TITLE:Status}
-    # the public page is built at most once per this time, so a change can take this long to show there
     cache: 30s
   slo:
-    # percent of checks that should be up, over a rolling window of this length (at most as long as hourly rollups)
     target: 99.9
     window: 30d
   webhooks:
-    # sending and reminders run together with incidents (main backend only)
     send-interval-ms: 2000
     batch-size: 20
     reminder-interval-ms: 60000
     connect-timeout: 5s
     request-timeout: 10s
-    # a delivery still marked as sending after this is queued again (the instance probably stopped mid-send)
     stuck-after: 5m
-    # loopback and private networks (10.x, 192.168.x, ...) are refused unless this is true.
-    # Cloud metadata and link-local addresses are refused either way.
     allow-private-addresses: ${WEBHOOK_ALLOW_PRIVATE:false}
-    # network errors, timeouts, 408, 429 and 5xx are tried again: about 30s, 2m, 8m, 32m, 1h apart
     retry:
-      # in total, the first attempt included
       max-attempts: 6
       initial-delay: 30s
       multiplier: 4
@@ -99,14 +74,11 @@ pulsevigil:
     tls:
       expiry-warning-days: 14
     dns:
-      # empty means the machine's own DNS servers
       server: ""
   auth:
     jwt:
-      # At least 32 characters. If it's empty a random key is made on startup (local development only).
       secret: ${JWT_SECRET:}
       ttl: 1h
-    # created on startup only when there are no users yet
     initial-user:
       username: ${ADMIN_USERNAME:admin}
       password: ${ADMIN_PASSWORD:}
@@ -116,7 +88,6 @@ server:
 
 management:
   server:
-    # health, info and metrics are served on this port, not the API's. Don't make it reachable from outside.
     port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
@@ -125,3 +96,11 @@ management:
   metrics:
     tags:
       application: pulsevigil
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+    json:
+      add:
+        region: ${CHECK_REGION:local}

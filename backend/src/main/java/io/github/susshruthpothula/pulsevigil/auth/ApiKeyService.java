@@ -22,9 +22,7 @@ public class ApiKeyService {
 
     static final String KEY_START = "pv_";
     static final int RANDOM_BYTES = 32;
-    // "pv_" plus 8 characters, enough to tell keys apart in a list
     static final int PREFIX_LENGTH = 11;
-    // last_used_at is a rough "is this key still in use" signal, so it doesn't need a write on every request
     static final Duration LAST_USED_INTERVAL = Duration.ofMinutes(1);
 
     private final ApiKeyRepository keys;
@@ -71,7 +69,6 @@ public class ApiKeyService {
         key.revoke(clock.instant());
     }
 
-    // Returns the key only if it exists and hasn't been revoked.
     @Transactional
     public Optional<ApiKey> authenticate(String rawKey) {
         if (rawKey == null || !rawKey.startsWith(KEY_START) || rawKey.length() > 100) {
@@ -95,8 +92,6 @@ public class ApiKeyService {
         return KEY_START + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    // SHA-256 is enough here: a key is 256 random bits, so unlike a password it can't be guessed,
-    // and a fast hash lets us find the key with one indexed lookup.
     static String hash(String key) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

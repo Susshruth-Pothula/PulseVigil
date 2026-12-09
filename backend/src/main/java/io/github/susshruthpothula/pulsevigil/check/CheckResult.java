@@ -30,7 +30,6 @@ public class CheckResult implements Persistable<CheckResultId> {
     @Column(name = "monitor_id", nullable = false, updatable = false)
     private Long monitorId;
 
-    // the region of the agent that ran the check
     @Column(nullable = false, updatable = false, length = 32)
     private String region;
 
@@ -47,7 +46,6 @@ public class CheckResult implements Persistable<CheckResultId> {
     @Column(length = 500)
     private String error;
 
-    // Ids are set here, so Spring Data can't tell a new row from an existing one by a null id.
     @Transient
     private boolean isNew = true;
 
@@ -57,7 +55,6 @@ public class CheckResult implements Persistable<CheckResultId> {
     public CheckResult(Long monitorId, String region, Instant checkedAt, CheckStatus status, int responseTimeMs,
                        Integer statusCode, String error) {
         this.id = UUID.randomUUID();
-        // Postgres stores microseconds, so drop anything finer to keep the key equal to the stored row.
         this.checkedAt = checkedAt.truncatedTo(ChronoUnit.MICROS);
         this.monitorId = monitorId;
         this.region = region;

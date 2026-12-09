@@ -18,7 +18,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
-// Runs against the same local Postgres as the other @SpringBootTest tests.
 @SpringBootTest
 @AutoConfigureMockMvc
 class LoginFlowTest {

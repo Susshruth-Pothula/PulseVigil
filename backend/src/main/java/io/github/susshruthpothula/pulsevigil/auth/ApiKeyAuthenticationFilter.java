@@ -15,8 +15,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-// Logs a request in with the X-API-Key header. Requests without the header carry on to the JWT check.
-// Not a Spring bean on purpose: as a bean, Spring Boot would also register it as a second, normal servlet filter.
 public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     static final String HEADER = "X-API-Key";
@@ -47,7 +45,6 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // the key gets the same access as a logged-in user with that role
         UsernamePasswordAuthenticationToken authentication = UsernamePasswordAuthenticationToken.authenticated(
                 "api-key:" + key.get().getPrefix(), null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + key.get().getRole().name())));

@@ -24,17 +24,6 @@ import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
 
-/**
- * Sends one webhook request. Things that matter for safety:
- * <ul>
- *   <li>every address is checked by {@link GuardedDnsResolver}, and the connection goes to exactly
- *       the addresses it returned (TLS still checks the certificate against the hostname from the URL),</li>
- *   <li>redirects are not followed, a 3xx is just a failed delivery,</li>
- *   <li>no proxy and no system properties, no retries here, no cookies,</li>
- *   <li>the response body is never read, only the status code and a Retry-After header,</li>
- *   <li>the whole request is cancelled after {@code requestTimeout}, even if the server keeps trickling data.</li>
- * </ul>
- */
 class WebhookHttpClient implements Closeable {
 
     static final String USER_AGENT = "PulseVigil-Webhook/1.0";
@@ -73,19 +62,15 @@ class WebhookHttpClient implements Closeable {
                 .build();
     }
 
-    /** The status code, and Retry-After if the receiver sent one (null otherwise). */
     record Response(int status, String retryAfter) {
     }
 
-    /** Throws if no response came back (refused, blocked, timed out...). */
     Response post(String url, Map<String, String> headers, String body) throws IOException {
         HttpPost post = new HttpPost(url);
         headers.forEach(post::setHeader);
         post.setEntity(new StringEntity(body, ContentType.APPLICATION_JSON));
 
-        // the socket timeout is per read, this caps the request as a whole
         CompletableFuture.delayedExecutor(requestTimeout.toMillis(), TimeUnit.MILLISECONDS).execute(post::cancel);
-        // closing without reading the body drops the connection instead of reusing it, which is fine here
         try (ClassicHttpResponse response = client.executeOpen(null, post, null)) {
             Header retryAfter = response.getFirstHeader(HttpHeaders.RETRY_AFTER);
             return new Response(response.getCode(), retryAfter != null ? retryAfter.getValue() : null);
