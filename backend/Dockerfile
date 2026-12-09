@@ -14,5 +14,5 @@ RUN useradd --system --no-create-home pulsevigil
 WORKDIR /app
 COPY --from=build /build/app.jar app.jar
 USER pulsevigil
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

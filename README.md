@@ -131,6 +131,7 @@ A few things to know:
 - If you change `DB_NAME`, change the database name at the end of `DB_URL` too.
 - **`ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD` only matter on the first start**, when there are no users yet. To set a new admin password later, see Troubleshooting.
 - **`MANAGEMENT_PORT` (default `8081`) serves health and metrics.** Only Prometheus needs to reach it. Don't open it to the internet.
+- **`GRAFANA_ADMIN_PASSWORD` is needed for Grafana**, see Watching it with Prometheus and Grafana below.
 - **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
 - **How long data is kept:** raw check results 7 days, hourly rollups (checks, up checks and response times per monitor, region and hour) 90 days, daily rollups indefinitely. The backend deletes old data once an hour; the settings are `pulsevigil.retention.*` in `application.yml`. Raw results have to be kept at least 3 days and hourly rollups at least 4, otherwise the backend doesn't start: the rollups are recalculated over the last 2 or 3 days, and recalculating over deleted results would delete those rollups too.
 
@@ -294,6 +295,22 @@ Labels never contain monitor names or ids. A monitor can be private and the numb
 | `pulsevigil_webhook_deliveries_pending` | Deliveries waiting to be sent |
 | `pulsevigil_live_connections` | Open live dashboard connections on this instance |
 | `pulsevigil_live_events_dropped_total` | Live events dropped because too many were waiting |
+
+### Watching it with Prometheus and Grafana
+Docker Compose can start Prometheus and Grafana too, with a dashboard already set up. First set a Grafana admin password in `.env`:
+```
+GRAFANA_ADMIN_PASSWORD=pick-something-long
+```
+Grafana refuses to start without it, or with `admin`. The password is only used the first time Grafana starts. After that it's stored in the `grafana-data` volume, so to change it later use Grafana's own profile page (or `docker compose rm -sf grafana` and `docker volume rm pulsecom_grafana-data` to start over).
+
+Then start everything, with the backend running as in step 4:
+```bash
+docker compose --profile agents --profile monitoring up -d --build
+```
+- Grafana: http://localhost:3000, log in as `admin`. The PulseVigil dashboard is in the PulseVigil folder and shows checks, queues, incidents, webhooks, live connections, the API and the JVM for every instance.
+- Prometheus: http://localhost:9090. Under Status > Targets the backend and the three agents should all be up.
+
+Both only listen on `127.0.0.1`, so they can't be reached from other machines. Prometheus keeps 7 days of data. It scrapes the backend on your machine through `host.docker.internal:8081` and the agents by their Compose names. The agents' 8081 isn't published at all. If you change the dashboard file, restart Grafana (`docker compose restart grafana`) to load it.
 
 ## Author
 Susshruth Chandhra Gnan Pothula ([@Susshruth-Pothula](https://github.com/Susshruth-Pothula))
