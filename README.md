@@ -191,6 +191,8 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
 | POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
 | DELETE | `/api/api-keys/{id}` | Revoke an API key (204) |
+| GET | `/api/users` | List users, oldest first (admins logged in with a password only) |
+| POST | `/api/users` | Add a user with `{"username": "demo", "password": "...", "role": "VIEWER"}` (201). 409 if the name is taken. See Users below |
 
 Request body for monitor POST and PUT:
 ```json
@@ -214,7 +216,16 @@ Request body for monitor POST and PUT:
 ### API keys
 API keys are for scripts and other tools that can't log in with a password. An admin who logged in with a password can create one with `POST /api/api-keys`. The response contains the key, and that's the only time you'll see it, because only a hash of it is stored. Send it as `X-API-Key: <key>` instead of the bearer token. A key gets the role it was created with (`VIEWER` by default). API keys can't create or revoke other keys, so a leaked key can't be used to make new ones.
 
-There's no API for adding more users yet. The first admin comes from `ADMIN_PASSWORD`.
+### Users
+The first admin comes from `ADMIN_PASSWORD`. After that an admin who logged in with a password can add more users with `POST /api/users`, for example a viewer for a demo who can look around but can't change anything:
+```bash
+curl -X POST http://localhost:8080/api/users -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"username":"demo","password":"pick-a-password","role":"VIEWER"}'
+```
+In PowerShell, with `$headers` from step 5:
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8080/api/users -Headers $headers -ContentType 'application/json' -Body '{"username":"demo","password":"pick-a-password","role":"VIEWER"}'
+```
+Usernames are 1 to 50 letters, digits, dots, underscores or hyphens and are saved in lowercase. Passwords need at least 8 characters and at most 72 bytes. bcrypt ignores anything after 72 bytes, so longer ones are refused instead of quietly cut off. The role is `VIEWER` unless you say otherwise. An API key can't create users, not even an admin key. Deleting users or changing passwords isn't in the API yet.
 
 ## Check types
 Each monitor gets checked on its own interval. A scheduler puts the checks that are due on a Redis queue, and workers pick them up and run them, up to 20 at a time. Every result is saved, and you can see them with the results endpoint above.

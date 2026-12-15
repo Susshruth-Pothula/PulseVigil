@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -74,6 +75,13 @@ class AuthControllerTest {
     }
 
     @Test
+    void loginRequestToStringLeavesOutThePassword() {
+        LoginRequest request = new LoginRequest("admin", "correct-password");
+
+        assertThat(request.toString()).contains("admin").doesNotContain("correct-password");
+    }
+
+    @Test
     void meWithoutATokenIs401() throws Exception {
         mvc.perform(get("/api/auth/me"))
                 .andExpect(status().isUnauthorized());
@@ -92,9 +100,13 @@ class AuthControllerTest {
     @Test
     void meWithATamperedTokenIs401() throws Exception {
         String token = tokens.issue("admin", Role.ADMIN).value();
-        char last = token.charAt(token.length() - 1);
-        String tampered = token.substring(0, token.length() - 1) + (last == 'A' ? 'B' : 'A');
+        int signatureStart = token.lastIndexOf('.') + 1;
+        int middle = signatureStart + (token.length() - signatureStart) / 2;
+        char swapped = token.charAt(middle) == 'A' ? 'B' : 'A';
+        String tampered = token.substring(0, middle) + swapped + token.substring(middle + 1);
 
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tampered))
                 .andExpect(status().isUnauthorized());
     }

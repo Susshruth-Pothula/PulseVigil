@@ -67,6 +67,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, LiveUpdatesConfig.PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()
                         .requestMatchers("/api/api-keys/**").access(adminLoggedInWithPassword())
+                        .requestMatchers("/api/users/**").access(adminLoggedInWithPassword())
                         .requestMatchers("/api/webhooks/**").hasRole(Role.ADMIN.name())
                         .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.ADMIN.name(), Role.VIEWER.name())
                         .requestMatchers("/api/**").hasRole(Role.ADMIN.name())
