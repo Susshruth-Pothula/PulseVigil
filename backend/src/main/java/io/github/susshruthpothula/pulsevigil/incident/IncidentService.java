@@ -127,10 +127,18 @@ public class IncidentService {
     }
 
     private boolean withinCooldown(Incident latest, Instant now) {
+        return canReopen(latest, flapCooldown, now);
+    }
+
+    public static boolean canReopen(Incident latest, Duration flapCooldown, Instant now) {
         if (flapCooldown.isZero()) {
             return false;
         }
         return !latest.isOpen() && now.isBefore(latest.getResolvedAt().plus(flapCooldown));
+    }
+
+    public Duration flapCooldown() {
+        return flapCooldown;
     }
 
     @Transactional

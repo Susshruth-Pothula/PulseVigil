@@ -173,6 +173,8 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
 | GET | `/api/monitors/{id}/uptime` | Uptime over 24h, 7d, 30d and 90d, per region over 24h, and the SLO with its error budget. See Uptime and SLO below |
 | GET | `/api/uptime` | Every monitor's uptime over one window. `?window=24h` (default), `7d`, `30d` or `90d` |
+| GET | `/api/monitors/{id}/quorum` | What each region says about a monitor right now and whether most of them agree it's down. See Live quorum below |
+| GET | `/api/quorum` | The same for every monitor, by monitor id. `?after=` the last id you got (default 0), `?limit=` 1-100, default 100. `nextAfter` is set when there are more |
 | GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
 | GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
 | POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
@@ -263,6 +265,27 @@ $env:PULSEVIGIL_WORKER_ENABLED = 'false'
 The agents are the same backend image with the scheduler turned off. Compose gives them `eu-central,us-east,ap-south` as `CHECK_REGIONS`, and a worker won't start if its own `CHECK_REGION` isn't in that list, so a typo shows up as an error instead of an agent that quietly does nothing. The same goes for the backend: with the three regions set, it only starts when its own worker is off. All three run on your own machine, so the regions are only names for now. What matters is that each region checks on its own. `docker compose logs -f agent-us-east` shows what one agent is doing, and `docker compose --profile agents stop` stops them. If you stop the agents, unset those two variables again (`unset CHECK_REGIONS PULSEVIGIL_WORKER_ENABLED`, or `Remove-Item Env:CHECK_REGIONS, Env:PULSEVIGIL_WORKER_ENABLED` in PowerShell), otherwise checks pile up in Redis and nothing runs them.
 
 When an agent was down for a while, it skips the checks that waited in its queue for more than 5 minutes (`pulsevigil.worker.max-job-age`) instead of running all of them at once.
+
+### Live quorum
+The quorum endpoints show what the incident check would decide if it ran right now. They use the same rules: each region's latest result counts if it's newer than 2 × interval + timeout, and a monitor is down when most configured regions say so. Every region gets a `state`:
+- `UP` or `DOWN`: its latest result is recent enough to count
+- `STALE`: it has a result, but an older one that doesn't count anymore (you still get what it said and when)
+- `NO_DATA`: nothing in the last 2 windows
+
+The `situation` keeps what the regions say apart from what happened to the incident, because the incident check only runs every 10 seconds (`evaluationIntervalMs`):
+
+| Situation | Meaning |
+|---|---|
+| `UP` | Most regions see it up and there's no open incident |
+| `NOT_ENOUGH_DATA` | Not enough regions reported to decide either way |
+| `DOWN_INCIDENT_PENDING` | Most regions see it down, but no incident is open yet. The next check opens one if it's still down |
+| `DOWN_REOPEN_PENDING` | Same, but an incident resolved less than the flap cooldown ago, so that one reopens (`canReopenUntil`) |
+| `DOWN_SUPPRESSED_BY_MAINTENANCE` | Most regions see it down, but it's in a maintenance window, so no incident opens |
+| `INCIDENT_OPEN` | There's an open incident (also when too few regions report to resolve it) |
+| `UP_RESOLVE_PENDING` | Most regions see it up again, the open incident resolves at the next check |
+| `PAUSED` | The monitor is paused, so the incident check skips it |
+
+All monitors in one response are judged at the same moment (`evaluatedAt`). `/api/quorum` makes the same 4 database queries whatever the page size, and the results query only reads the last 2 windows of each monitor through the `monitor_id, checked_at` index.
 
 The backend image here is only what the agents need. Running the whole app (backend and frontend) in Docker comes later.
 
