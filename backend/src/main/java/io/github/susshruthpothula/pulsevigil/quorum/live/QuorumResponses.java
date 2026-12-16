@@ -3,6 +3,7 @@ package io.github.susshruthpothula.pulsevigil.quorum.live;
 import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
 import io.github.susshruthpothula.pulsevigil.incident.Incident;
 import io.github.susshruthpothula.pulsevigil.quorum.QuorumDecision;
+import io.github.susshruthpothula.pulsevigil.quorum.VoteState;
 import java.time.Instant;
 import java.util.List;
 
@@ -10,8 +11,6 @@ public final class QuorumResponses {
 
     private QuorumResponses() {
     }
-
-    public enum VoteState { UP, DOWN, STALE, NO_DATA }
 
     public record QuorumPage(Instant evaluatedAt, List<String> regions, long evaluationIntervalMs,
                              List<MonitorQuorum> monitors, Long nextAfter) {

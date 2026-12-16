@@ -58,6 +58,9 @@ class IncidentServiceTest {
     @Autowired
     private MaintenanceWindowRepository maintenance;
 
+    @Autowired
+    private IncidentEventStore history;
+
     private Monitor monitor;
     private final List<Long> windows = new ArrayList<>();
     private final List<Long> otherMonitors = new ArrayList<>();
@@ -255,7 +258,7 @@ class IncidentServiceTest {
     void zeroCooldownNeverReopens(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                   @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts(), maintenance, event -> { });
+                noAlerts(), maintenance, event -> { }, history);
         Instant resolvedAt = outageThenRecovery();
         Instant downAgain = resolvedAt.plusSeconds(60);
         bothDown(downAgain, "Connection refused");
@@ -268,7 +271,7 @@ class IncidentServiceTest {
                                                                     @Autowired OutageQuorum quorum,
                                                                     @Autowired CheckRegions regions) {
         IncidentService noCooldown = new IncidentService(results, repo, quorum, regions, monitors, Duration.ZERO,
-                noAlerts(), maintenance, event -> { });
+                noAlerts(), maintenance, event -> { }, history);
         resolvedAheadOfOurClock();
         bothDown(NOW, "Connection refused");
 
@@ -301,7 +304,7 @@ class IncidentServiceTest {
     void negativeCooldownStopsStartup(@Autowired IncidentRepository repo, @Autowired OutageQuorum quorum,
                                       @Autowired CheckRegions regions) {
         assertThatThrownBy(() -> new IncidentService(results, repo, quorum, regions, monitors, Duration.ofMinutes(-1),
-                noAlerts(), maintenance, event -> { }))
+                noAlerts(), maintenance, event -> { }, history))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -458,7 +461,7 @@ class IncidentServiceTest {
                                                                        @Autowired CheckRegions regions) {
         WebhookAlerts alerts = noAlerts();
         IncidentService withAlerts = new IncidentService(results, repo, quorum, regions, monitors,
-                Duration.ofMinutes(5), alerts, maintenance, event -> { });
+                Duration.ofMinutes(5), alerts, maintenance, event -> { }, history);
         incidents.save(new Incident(monitor.getId(), NOW.minusSeconds(600), 2, 2, "Connection refused"));
         maintenanceAround(NOW);
         bothUp(NOW);
@@ -483,7 +486,7 @@ class IncidentServiceTest {
                                                   @Autowired CheckRegions regions) {
         List<Object> published = new ArrayList<>();
         IncidentService recording = new IncidentService(results, repo, quorum, regions, monitors,
-                Duration.ofMinutes(5), noAlerts(), maintenance, published::add);
+                Duration.ofMinutes(5), noAlerts(), maintenance, published::add, history);
 
         bothDown(NOW, "Connection refused");
         assertThat(recording.evaluate(monitor, NOW)).isEqualTo(Change.OPENED);

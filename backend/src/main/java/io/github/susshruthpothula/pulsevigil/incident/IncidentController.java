@@ -27,6 +27,11 @@ public class IncidentController {
         return service.list(parseStatus(status), limit);
     }
 
+    @GetMapping("/api/incidents/{id}")
+    public IncidentDetailResponse detail(@PathVariable long id) {
+        return service.detail(id);
+    }
+
     @GetMapping("/api/monitors/{monitorId}/incidents")
     public List<IncidentResponse> forMonitor(@PathVariable long monitorId,
                                              @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit) {

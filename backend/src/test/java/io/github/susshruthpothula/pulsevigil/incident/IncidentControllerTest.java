@@ -14,9 +14,11 @@ import io.github.susshruthpothula.pulsevigil.auth.ApiKeyService;
 import io.github.susshruthpothula.pulsevigil.auth.Role;
 import io.github.susshruthpothula.pulsevigil.auth.SecurityConfig;
 import io.github.susshruthpothula.pulsevigil.auth.TokenService;
+import io.github.susshruthpothula.pulsevigil.check.CheckStatus;
 import io.github.susshruthpothula.pulsevigil.common.ConflictException;
 import io.github.susshruthpothula.pulsevigil.common.NotFoundException;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.StatusFilter;
+import io.github.susshruthpothula.pulsevigil.quorum.VoteState;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -146,6 +148,49 @@ class IncidentControllerTest {
 
         mvc.perform(post("/api/incidents/5/acknowledge").header("Authorization", bearer(Role.ADMIN)))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void viewerCanReadOneIncidentWithItsSteps() throws Exception {
+        List<RecordedVote> votes = List.of(
+                new RecordedVote("eu-central", VoteState.DOWN, START.minusSeconds(4), CheckStatus.DOWN, 503, 41,
+                        "HTTP 503"),
+                RecordedVote.noData("ap-south"));
+        when(service.detail(5L)).thenReturn(new IncidentDetailResponse(open, List.of(
+                new IncidentEventResponse(11L, IncidentEventKind.OPENED, START, 1, 2, 2, 125_000L, votes, null, false),
+                new IncidentEventResponse(12L, IncidentEventKind.ACKNOWLEDGED, START.plusSeconds(30), null, null, null,
+                        null, null, "admin", false)), 3, true, 1));
+
+        mvc.perform(get("/api/incidents/5").header("Authorization", bearer(Role.VIEWER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.incident.id").value(5))
+                .andExpect(jsonPath("$.incident.reopenCount").value(1))
+                .andExpect(jsonPath("$.events.length()").value(2))
+                .andExpect(jsonPath("$.events[0].kind").value("OPENED"))
+                .andExpect(jsonPath("$.events[0].windowMs").value(125000))
+                .andExpect(jsonPath("$.events[0].votes[0].state").value("DOWN"))
+                .andExpect(jsonPath("$.events[0].votes[0].statusCode").value(503))
+                .andExpect(jsonPath("$.events[0].votes[1].state").value("NO_DATA"))
+                .andExpect(jsonPath("$.events[1].kind").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.events[1].actor").value("admin"))
+                .andExpect(jsonPath("$.eventsOmitted").value(3))
+                .andExpect(jsonPath("$.historyBackfilled").value(true))
+                .andExpect(jsonPath("$.unrecordedReopens").value(1));
+    }
+
+    @Test
+    void unknownIncidentIs404() throws Exception {
+        when(service.detail(99L)).thenThrow(new NotFoundException("Incident 99 not found"));
+
+        mvc.perform(get("/api/incidents/99").header("Authorization", bearer(Role.VIEWER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Incident 99 not found"));
+    }
+
+    @Test
+    void oneIncidentNeedsAToken() throws Exception {
+        mvc.perform(get("/api/incidents/5")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
     }
 
     private String bearer(Role role) {

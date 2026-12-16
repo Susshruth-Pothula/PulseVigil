@@ -12,12 +12,12 @@ import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.quorum.OutageQuorum;
 import io.github.susshruthpothula.pulsevigil.quorum.QuorumDecision;
 import io.github.susshruthpothula.pulsevigil.quorum.RegionResult;
+import io.github.susshruthpothula.pulsevigil.quorum.VoteState;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.IncidentRef;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.MonitorQuorum;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.MonitorQuorumResponse;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.QuorumPage;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.RegionVote;
-import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.VoteState;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -90,10 +90,6 @@ public class QuorumService {
                 evaluate(List.of(monitor), now).getFirst());
     }
 
-    static Duration lookbackFor(Monitor monitor) {
-        return IncidentService.windowFor(monitor).multipliedBy(2);
-    }
-
     private List<MonitorQuorum> evaluate(List<Monitor> page, Instant now) {
         if (page.isEmpty()) {
             return List.of();
@@ -140,12 +136,7 @@ public class QuorumService {
                 votes.add(RegionVote.noData(region));
                 continue;
             }
-            VoteState state;
-            if (!result.checkedAt().isAfter(windowStart)) {
-                state = VoteState.STALE;
-            } else {
-                state = result.status() == CheckStatus.UP ? VoteState.UP : VoteState.DOWN;
-            }
+            VoteState state = VoteState.of(result.status(), result.checkedAt(), windowStart);
             votes.add(new RegionVote(region, state, result.checkedAt(), result.status(), result.responseTimeMs(),
                     result.statusCode(), result.error()));
         }
@@ -156,7 +147,7 @@ public class QuorumService {
         List<Object> args = new ArrayList<>();
         Instant earliest = now;
         for (Monitor monitor : page) {
-            Instant since = now.minus(lookbackFor(monitor));
+            Instant since = now.minus(IncidentService.lookbackFor(monitor));
             args.add(monitor.getId());
             args.add(Timestamp.from(since));
             if (since.isBefore(earliest)) {

@@ -19,10 +19,10 @@ import io.github.susshruthpothula.pulsevigil.monitor.Monitor;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorRepository;
 import io.github.susshruthpothula.pulsevigil.monitor.MonitorType;
 import io.github.susshruthpothula.pulsevigil.quorum.QuorumDecision.Verdict;
+import io.github.susshruthpothula.pulsevigil.quorum.VoteState;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.MonitorQuorum;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.QuorumPage;
 import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.RegionVote;
-import io.github.susshruthpothula.pulsevigil.quorum.live.QuorumResponses.VoteState;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -106,7 +106,7 @@ class QuorumServiceTest {
 
     @Test
     void aRegionWithNothingRecentHasNoData() {
-        long lookback = QuorumService.lookbackFor(monitor).toSeconds();
+        long lookback = IncidentService.lookbackFor(monitor).toSeconds();
         result(monitor, "eu-test", UP, 10, null);
         result(monitor, "ap-test", UP, (int) lookback + 5, null);
 

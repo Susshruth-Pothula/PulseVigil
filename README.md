@@ -171,11 +171,13 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | PUT | `/api/monitors/{id}` | Replace a monitor |
 | DELETE | `/api/monitors/{id}` | Delete a monitor (204) |
 | GET | `/api/monitors/{id}/results` | Latest check results for a monitor, newest first. `?limit=` 1-500, default 50 |
+| GET | `/api/monitors/{id}/results/range` | Every result between `?from=` and `?to=` (ISO times, at most 6 hours apart, `to` not included), oldest first, 1000 per page. Send `nextCursor` back as `?cursor=` until it comes back empty |
 | GET | `/api/monitors/{id}/uptime` | Uptime over 24h, 7d, 30d and 90d, per region over 24h, and the SLO with its error budget. See Uptime and SLO below |
 | GET | `/api/uptime` | Every monitor's uptime over one window. `?window=24h` (default), `7d`, `30d` or `90d` |
 | GET | `/api/monitors/{id}/quorum` | What each region says about a monitor right now and whether most of them agree it's down. See Live quorum below |
 | GET | `/api/quorum` | The same for every monitor, by monitor id. `?after=` the last id you got (default 0), `?limit=` 1-100, default 100. `nextAfter` is set when there are more |
 | GET | `/api/incidents` | Incidents of all monitors, newest first. `?status=open`, `resolved` or `all` (default), `?limit=` 1-500, default 50 |
+| GET | `/api/incidents/{id}` | One incident with its history, oldest step first. See Incident history below |
 | GET | `/api/monitors/{id}/incidents` | Incidents of one monitor, newest first. `?limit=` like above |
 | POST | `/api/incidents/{id}/acknowledge` | Mark an open incident as seen. Acknowledging again keeps the first one. 409 if it's already resolved, or if it changed at the same moment (just try again) |
 | GET | `/api/maintenance-windows` | Maintenance windows, newest first. `?status=upcoming`, `active`, `ended` or `all` (default), `?limit=` 1-500, default 50 |
@@ -288,6 +290,14 @@ The `situation` keeps what the regions say apart from what happened to the incid
 All monitors in one response are judged at the same moment (`evaluatedAt`). `/api/quorum` makes the same 4 database queries whatever the page size, and the results query only reads the last 2 windows of each monitor through the `monitor_id, checked_at` index.
 
 The backend image here is only what the agents need. Running the whole app (backend and frontend) in Docker comes later.
+
+### Incident history
+Every time an incident opens, reopens, resolves or gets acknowledged, a step is saved in the same transaction as the change itself. So there's never a change without its step or the other way round. Each step from the incident check keeps the quorum numbers and what every region said at that moment, with the same `state` as the live quorum (`UP`, `DOWN`, `STALE` or `NO_DATA`) and the window it was judged against (`windowMs`). An acknowledgement keeps who did it. An incident has at most one acknowledged step, the database makes sure of that.
+
+`GET /api/incidents/{id}` returns the newest 500 steps, oldest first. The rest is counted, not dropped silently:
+- `eventsOmitted`: how many older steps were left out because of the 500 limit
+- `historyBackfilled`: the incident is older than this history. Its first steps were rebuilt from the incident itself, without regions (`backfilled` on those steps), because nobody saved them back then
+- `unrecordedReopens`: reopens from before the history existed. Only the last one's time was ever stored, so they're counted instead of made up
 
 ## Alerts
 When an incident opens, reopens or resolves, PulseVigil POSTs JSON to every enabled webhook (`POST /api/webhooks`). They're generic, so Slack and Telegram would need a small relay for now.
