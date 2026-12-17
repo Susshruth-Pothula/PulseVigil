@@ -48,9 +48,24 @@ public class SecurityConfig {
 
     static final int MIN_SECRET_BYTES = 32;
 
+    public static final List<String> PUBLIC_READ_PATHS = List.of(
+            "/api/monitors",
+            "/api/monitors/{id:\\d+}",
+            "/api/monitors/{id:\\d+}/results",
+            "/api/monitors/{id:\\d+}/results/range",
+            "/api/monitors/{id:\\d+}/uptime",
+            "/api/uptime",
+            "/api/monitors/{id:\\d+}/quorum",
+            "/api/quorum",
+            "/api/incidents",
+            "/api/incidents/{id:\\d+}",
+            "/api/monitors/{id:\\d+}/incidents");
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ApiKeyService apiKeys,
-                                            ObjectProvider<ManagementPort> managementPort) throws Exception {
+                                            ObjectProvider<ManagementPort> managementPort,
+                                            @Value("${pulsevigil.public-read.enabled:false}") boolean publicRead)
+            throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .httpBasic(basic -> basic.disable())
@@ -69,6 +84,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/api-keys/**").access(adminLoggedInWithPassword())
                         .requestMatchers("/api/users/**").access(adminLoggedInWithPassword())
                         .requestMatchers("/api/webhooks/**").hasRole(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.GET, PUBLIC_READ_PATHS.toArray(String[]::new))
+                        .access(publicRead ? (authentication, context) -> new AuthorizationDecision(true)
+                                : AuthorityAuthorizationManager.hasAnyRole(Role.ADMIN.name(), Role.VIEWER.name()))
                         .requestMatchers(HttpMethod.GET, "/api/**").hasAnyRole(Role.ADMIN.name(), Role.VIEWER.name())
                         .requestMatchers("/api/**").hasRole(Role.ADMIN.name())
                         .anyRequest().authenticated())

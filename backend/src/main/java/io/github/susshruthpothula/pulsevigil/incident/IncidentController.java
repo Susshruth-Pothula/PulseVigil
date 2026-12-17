@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.incident;
 
+import io.github.susshruthpothula.pulsevigil.common.Guests;
 import io.github.susshruthpothula.pulsevigil.incident.IncidentService.StatusFilter;
 import java.time.Instant;
 import java.util.List;
@@ -23,19 +24,26 @@ public class IncidentController {
 
     @GetMapping("/api/incidents")
     public List<IncidentResponse> list(@RequestParam(defaultValue = "all") String status,
-                                       @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit) {
-        return service.list(parseStatus(status), limit);
+                                       @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit,
+                                       Authentication authentication) {
+        return forViewer(service.list(parseStatus(status), limit), authentication);
     }
 
     @GetMapping("/api/incidents/{id}")
-    public IncidentDetailResponse detail(@PathVariable long id) {
-        return service.detail(id);
+    public IncidentDetailResponse detail(@PathVariable long id, Authentication authentication) {
+        IncidentDetailResponse found = service.detail(id);
+        return Guests.isGuest(authentication) ? found.forGuest() : found;
     }
 
     @GetMapping("/api/monitors/{monitorId}/incidents")
     public List<IncidentResponse> forMonitor(@PathVariable long monitorId,
-                                             @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit) {
-        return service.forMonitor(monitorId, limit);
+                                             @RequestParam(defaultValue = "" + IncidentService.DEFAULT_LIMIT) int limit,
+                                             Authentication authentication) {
+        return forViewer(service.forMonitor(monitorId, limit), authentication);
+    }
+
+    private static List<IncidentResponse> forViewer(List<IncidentResponse> found, Authentication authentication) {
+        return Guests.isGuest(authentication) ? found.stream().map(IncidentResponse::forGuest).toList() : found;
     }
 
     private static StatusFilter parseStatus(String status) {

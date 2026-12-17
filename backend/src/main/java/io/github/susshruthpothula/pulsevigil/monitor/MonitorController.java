@@ -1,9 +1,11 @@
 package io.github.susshruthpothula.pulsevigil.monitor;
 
+import io.github.susshruthpothula.pulsevigil.common.Guests;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,13 +26,15 @@ public class MonitorController {
     }
 
     @GetMapping
-    public List<MonitorResponse> list() {
-        return service.list();
+    public List<MonitorResponse> list(Authentication authentication) {
+        List<MonitorResponse> found = service.list();
+        return Guests.isGuest(authentication) ? found.stream().map(MonitorResponse::forGuest).toList() : found;
     }
 
     @GetMapping("/{id}")
-    public MonitorResponse get(@PathVariable long id) {
-        return service.get(id);
+    public MonitorResponse get(@PathVariable long id, Authentication authentication) {
+        MonitorResponse found = service.get(id);
+        return Guests.isGuest(authentication) ? found.forGuest() : found;
     }
 
     @PostMapping

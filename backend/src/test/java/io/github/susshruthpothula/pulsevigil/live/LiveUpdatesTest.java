@@ -183,6 +183,11 @@ class LiveUpdatesTest {
     }
 
     @Test
+    void watchingAsAGuestIsRefusedWhilePublicReadIsOff() throws Exception {
+        assertRefused("{\"type\":\"guest\"}");
+    }
+
+    @Test
     void notLoggingInInTimeClosesTheConnection() throws Exception {
         TestClient client = connect(null);
 

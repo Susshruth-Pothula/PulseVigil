@@ -37,13 +37,19 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
     private final Duration authTimeout;
     private final int sendBufferLimit;
     private final Duration sendTimeLimit;
+    private final boolean publicRead;
+    private final int maxGuests;
+    private final Duration guestLifetime;
 
     public LiveUpdatesConfig(JwtDecoder jwtDecoder, JsonMapper jsonMapper,
                              @Value("${pulsevigil.live.channel}") String channel,
                              @Value("${pulsevigil.live.allowed-origins:}") String allowedOrigins,
                              @Value("${pulsevigil.live.auth-timeout}") Duration authTimeout,
                              @Value("${pulsevigil.live.send-buffer-limit}") int sendBufferLimit,
-                             @Value("${pulsevigil.live.send-time-limit}") Duration sendTimeLimit) {
+                             @Value("${pulsevigil.live.send-time-limit}") Duration sendTimeLimit,
+                             @Value("${pulsevigil.public-read.enabled:false}") boolean publicRead,
+                             @Value("${pulsevigil.live.max-guests}") int maxGuests,
+                             @Value("${pulsevigil.live.guest-lifetime}") Duration guestLifetime) {
         this.jwtDecoder = jwtDecoder;
         this.jsonMapper = jsonMapper;
         this.channel = channel;
@@ -51,6 +57,9 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
         this.authTimeout = authTimeout;
         this.sendBufferLimit = sendBufferLimit;
         this.sendTimeLimit = sendTimeLimit;
+        this.publicRead = publicRead;
+        this.maxGuests = maxGuests;
+        this.guestLifetime = guestLifetime;
     }
 
     static List<String> parseOrigins(String value) {
@@ -67,14 +76,19 @@ public class LiveUpdatesConfig implements WebSocketConfigurer {
     @Bean
     LiveUpdatesHandler liveUpdatesHandler() {
         return new LiveUpdatesHandler(jwtDecoder, jsonMapper, authTimeout, sendBufferLimit, sendTimeLimit,
-                Clock.systemUTC());
+                Clock.systemUTC(), publicRead, maxGuests, guestLifetime);
     }
 
     @Bean
     MeterBinder liveConnectionsMetric(LiveUpdatesHandler handler) {
-        return registry -> Gauge.builder("pulsevigil.live.connections", handler, LiveUpdatesHandler::openConnections)
-                .description("Open live dashboard connections on this instance")
-                .register(registry);
+        return registry -> {
+            Gauge.builder("pulsevigil.live.connections", handler, LiveUpdatesHandler::openConnections)
+                    .description("Open live dashboard connections on this instance")
+                    .register(registry);
+            Gauge.builder("pulsevigil.live.guest.sessions", handler, LiveUpdatesHandler::guestConnections)
+                    .description("Live dashboard connections watching as a guest on this instance")
+                    .register(registry);
+        };
     }
 
     @Override

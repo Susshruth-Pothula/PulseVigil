@@ -16,6 +16,11 @@ public record MonitorResponse(
         Instant updatedAt,
         boolean inMaintenance
 ) {
+    public MonitorResponse forGuest() {
+        return new MonitorResponse(id, name, type, null, intervalSeconds, timeoutMs, expectedStatus, enabled,
+                onStatusPage, createdAt, updatedAt, inMaintenance);
+    }
+
     static MonitorResponse from(Monitor monitor, boolean inMaintenance) {
         return new MonitorResponse(
                 monitor.getId(),

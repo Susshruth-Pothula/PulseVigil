@@ -136,6 +136,8 @@ A few things to know:
 - **`JWT_SECRET` signs the login tokens.** If you leave it empty, the backend makes a random one every time it starts, so you have to log in again after each restart. If you set it, use at least 32 characters.
 - **`LIVE_ALLOWED_ORIGINS` lists other sites that may open the live connection** (`/ws/updates`), comma separated and without wildcards. Empty means only the dashboard's own origin.
 - **`STATUS_PAGE_TITLE` (default `Status`) is the heading of the public status page.**
+- **`PUBLIC_READ` (default `false`) lets people look at the dashboard without logging in.** See Public read mode below before you turn it on.
+- **`CONTACT_EMAIL` and `CONTACT_LINKEDIN` are what the contact page shows.** Both are empty by default and only meant to be set on the server. The backend doesn't start if the email looks wrong or the LinkedIn link isn't an `https` link to linkedin.com.
 - **How long data is kept:** raw check results 7 days, hourly rollups (checks, up checks and response times per monitor, region and hour) 90 days, daily rollups indefinitely. The backend deletes old data once an hour; the settings are `pulsevigil.retention.*` in `application.yml`. Raw results have to be kept at least 3 days and hourly rollups at least 4, otherwise the backend doesn't start: the rollups are recalculated over the last 2 or 3 days, and recalculating over deleted results would delete those rollups too.
 
 ### Troubleshooting
@@ -191,6 +193,7 @@ Everything under `/api` needs a login, except logging in itself. Send the token 
 | POST | `/api/webhooks` | Add a webhook with `{"name": "Team chat", "url": "https://...", "reminderMinutes": 30}` (201). `reminderMinutes` is optional (5-1440). The response has the signing secret, it's only shown this once |
 | PUT | `/api/webhooks/{id}` | Change a webhook's name, URL, `enabled` or `reminderMinutes`. The secret stays the same |
 | DELETE | `/api/webhooks/{id}` | Delete a webhook (204) |
+| GET | `/api/public/settings` | No login needed. Whether public read mode is on and the contact details from `CONTACT_EMAIL` and `CONTACT_LINKEDIN` (empty when they aren't set) |
 | GET | `/api/public/status` | Data for the public status page at `/status`, no login needed. Only monitors with `onStatusPage` set are on it: their name, status, uptime, incident times and the titles and times of their maintenance windows. It's cached for 30 seconds, so a change can take that long to show up |
 | GET | `/api/api-keys` | List API keys (the keys themselves are never shown again) |
 | POST | `/api/api-keys` | Create an API key with `{"name": "CI", "role": "VIEWER"}` (201) |
@@ -230,6 +233,21 @@ In PowerShell, with `$headers` from step 5:
 Invoke-RestMethod -Method Post http://localhost:8080/api/users -Headers $headers -ContentType 'application/json' -Body '{"username":"demo","password":"pick-a-password","role":"VIEWER"}'
 ```
 Usernames are 1 to 50 letters, digits, dots, underscores or hyphens and are saved in lowercase. Passwords need at least 8 characters and at most 72 bytes. bcrypt ignores anything after 72 bytes, so longer ones are refused instead of quietly cut off. The role is `VIEWER` unless you say otherwise. An API key can't create users, not even an admin key. Deleting users or changing passwords isn't in the API yet.
+
+### Public read mode
+With `PUBLIC_READ=true` anyone can look at the dashboard without logging in, which is handy for a demo. Only these GET endpoints open up: monitors, results (also by range), uptime, live quorum and incidents (also one incident with its history). Everything else still needs a login: every change, `/api/auth/me`, users, API keys, webhooks and maintenance windows. A new endpoint stays closed until it's added to that list on purpose. A request with a wrong or expired token still gets 401, also on the open endpoints.
+
+People who aren't logged in see less than people who are:
+- no monitor `target`, because URLs often carry tokens or internal host names
+- no `acknowledgedBy` on incidents and no `actor` on history steps (when it was acknowledged is still there)
+- instead of the error text of a check, incident cause or vote, one of a few fixed texts: `HTTP 503`, `Timed out`, `DNS lookup failed`, `TLS handshake failed`, `Certificate expired`, `Certificate expires soon`, `Connection failed`, `Invalid target` or `Check failed`. Error texts can contain host names, addresses or ports, so they're never passed through
+
+The live connection works for them too: they send `{"type":"guest"}` instead of logging in and get the same "something changed" messages as everyone else, which don't contain any data. One backend lets at most 200 guests watch at the same time (`pulsevigil.live.max-guests`). The next one gets closed with code 4003. A guest connection is closed with code 4004 after 30 minutes (`pulsevigil.live.guest-lifetime`), the dashboard then simply connects again. `pulsevigil_live_guest_sessions` in the metrics shows how many are watching.
+
+When the site is reachable from the internet, a few things belong in front of the backend. **None of this is set up in this repo yet, it comes with the deploy config:**
+- **A rate limit at the reverse proxy**, per client address, for `/api/` and for new connections to `/ws/updates`. With nginx that's something like `limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;` plus `limit_req zone=api burst=20 nodelay;` on the API and `limit_conn` for the live connection.
+- **Only trusted proxy headers.** The rate limit has to use the address the proxy itself sees (`$binary_remote_addr`), not an `X-Forwarded-For` the client sent. The proxy should set `X-Forwarded-For` itself and overwrite whatever came in. The backend doesn't use client addresses for anything.
+- **Only the proxy is reachable from outside.** Postgres, Redis, the management port (`8081`) and the backend's own port should only be reachable inside the server's private network, so nothing can go around the proxy and its limits.
 
 ## Check types
 Each monitor gets checked on its own interval. A scheduler puts the checks that are due on a Redis queue, and workers pick them up and run them, up to 20 at a time. Every result is saved, and you can see them with the results endpoint above.

@@ -15,4 +15,9 @@ public record IncidentEventResponse(
         String actor,
         boolean backfilled
 ) {
+
+    IncidentEventResponse forGuest() {
+        return new IncidentEventResponse(id, kind, at, upRegions, downRegions, requiredRegions, windowMs,
+                votes == null ? null : votes.stream().map(RecordedVote::forGuest).toList(), null, backfilled);
+    }
 }

@@ -10,6 +10,11 @@ public record CheckResultResponse(
         Integer statusCode,
         String error
 ) {
+    public CheckResultResponse forGuest() {
+        return new CheckResultResponse(checkedAt, region, status, responseTimeMs, statusCode,
+                CheckErrors.forGuests(error, statusCode));
+    }
+
     static CheckResultResponse from(CheckResult result) {
         return new CheckResultResponse(
                 result.getCheckedAt(),

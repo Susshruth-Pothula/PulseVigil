@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -164,6 +165,87 @@ class LiveSessionTest {
         verify(socket, timeout(2000)).close(LiveUpdatesHandler.UNAUTHORIZED);
         Thread.sleep(200);
         verify(socket, never()).close(LiveSession.TOO_SLOW);
+    }
+
+    @Test
+    void aGuestGetsReadyAndEvents() throws Exception {
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 65536, Duration.ofSeconds(5), clock);
+
+        assertThat(live.guest(READY, released::incrementAndGet)).isTrue();
+        live.sendIfAuthenticated(new TextMessage("event"));
+
+        verify(socket, timeout(2000).times(2)).sendMessage(any());
+        assertThat(sent).containsExactly("ready", "event");
+        assertThat(released).hasValue(0);
+    }
+
+    @Test
+    void aGuestSlotIsGivenBackOnceWhenTheServerCloses() throws Exception {
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 65536, Duration.ofSeconds(5), clock);
+        live.guest(READY, released::incrementAndGet);
+
+        live.close(LiveUpdatesHandler.GUEST_TIME_LIMIT);
+        live.close(LiveSession.TOO_SLOW);
+        live.closed();
+
+        assertThat(released).hasValue(1);
+        verify(socket, timeout(2000)).close(LiveUpdatesHandler.GUEST_TIME_LIMIT);
+    }
+
+    @Test
+    void aGuestSlotIsGivenBackWhenTheClientLeaves() {
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 65536, Duration.ofSeconds(5), clock);
+        live.guest(READY, released::incrementAndGet);
+
+        live.closed();
+        live.closed();
+
+        assertThat(released).hasValue(1);
+    }
+
+    @Test
+    void aGuestSlotIsGivenBackWhenASendFails() throws Exception {
+        doThrow(new IOException("Broken pipe")).when(socket).sendMessage(any());
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 65536, Duration.ofSeconds(5), clock);
+
+        live.guest(READY, released::incrementAndGet);
+
+        verify(socket, timeout(2000)).close(CloseStatus.SERVER_ERROR);
+        assertThat(released).hasValue(1);
+    }
+
+    @Test
+    void aGuestSlotIsGivenBackWhenTheGuestIsTooSlow() throws Exception {
+        CountDownLatch sending = blockSends();
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 100, Duration.ofSeconds(5), clock);
+        live.guest(new TextMessage("x".repeat(40)), released::incrementAndGet);
+        assertThat(sending.await(2, TimeUnit.SECONDS)).isTrue();
+
+        live.sendIfAuthenticated(new TextMessage("y".repeat(40)));
+        live.sendIfAuthenticated(new TextMessage("z".repeat(40)));
+
+        verify(socket, timeout(2000)).close(LiveSession.TOO_SLOW);
+        assertThat(released).hasValue(1);
+    }
+
+    @Test
+    void aClosedConnectionCantBecomeAGuest() throws Exception {
+        AtomicInteger released = new AtomicInteger();
+        LiveSession live = new LiveSession(socket, 65536, Duration.ofSeconds(5), clock);
+        live.closed();
+
+        assertThat(live.guest(READY, released::incrementAndGet)).isFalse();
+
+        live.close(LiveSession.TOO_SLOW);
+        Thread.sleep(200);
+        assertThat(released).hasValue(0);
+        assertThat(live.isAuthenticated()).isFalse();
+        verify(socket, never()).sendMessage(any());
     }
 
     private CountDownLatch blockSends() throws IOException {

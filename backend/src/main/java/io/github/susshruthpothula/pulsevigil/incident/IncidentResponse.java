@@ -1,5 +1,6 @@
 package io.github.susshruthpothula.pulsevigil.incident;
 
+import io.github.susshruthpothula.pulsevigil.check.CheckErrors;
 import java.time.Instant;
 
 public record IncidentResponse(
@@ -17,6 +18,12 @@ public record IncidentResponse(
         Instant acknowledgedAt,
         String acknowledgedBy
 ) {
+    public IncidentResponse forGuest() {
+        return new IncidentResponse(id, monitorId, monitorName, open, startedAt, resolvedAt, downRegions,
+                requiredRegions, CheckErrors.forGuests(cause, null), reopenCount, lastReopenedAt, acknowledgedAt,
+                null);
+    }
+
     static IncidentResponse from(Incident incident, String monitorName) {
         return new IncidentResponse(
                 incident.getId(),

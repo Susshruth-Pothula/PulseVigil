@@ -31,6 +31,7 @@ final class LiveSession {
     private boolean authenticated;
     private boolean closed;
     private ScheduledFuture<?> timer;
+    private Runnable onClose;
 
     LiveSession(WebSocketSession session, int bufferLimit, Duration sendTimeLimit, Clock clock) {
         this.session = session;
@@ -68,6 +69,16 @@ final class LiveSession {
         }
         enqueue(ready);
         authenticated = true;
+    }
+
+    synchronized boolean guest(TextMessage ready, Runnable releaseSlot) {
+        if (closed) {
+            return false;
+        }
+        onClose = releaseSlot;
+        enqueue(ready);
+        authenticated = !closed;
+        return true;
     }
 
     synchronized void sendIfAuthenticated(TextMessage message) {
@@ -146,6 +157,11 @@ final class LiveSession {
         pending.clear();
         if (timer != null) {
             timer.cancel(false);
+        }
+        if (onClose != null) {
+            Runnable release = onClose;
+            onClose = null;
+            release.run();
         }
     }
 }

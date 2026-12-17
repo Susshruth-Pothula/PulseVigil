@@ -51,6 +51,13 @@ pulsevigil:
     auth-timeout: 5s
     send-buffer-limit: 65536
     send-time-limit: 5s
+    max-guests: 200
+    guest-lifetime: 30m
+  public-read:
+    enabled: ${PUBLIC_READ:false}
+  contact:
+    email: ${CONTACT_EMAIL:}
+    linkedin: ${CONTACT_LINKEDIN:}
   status-page:
     title: ${STATUS_PAGE_TITLE:Status}
     cache: 30s

@@ -9,4 +9,10 @@ public record IncidentDetailResponse(
         boolean historyBackfilled,
         int unrecordedReopens
 ) {
+
+    public IncidentDetailResponse forGuest() {
+        return new IncidentDetailResponse(incident.forGuest(),
+                events.stream().map(IncidentEventResponse::forGuest).toList(), eventsOmitted, historyBackfilled,
+                unrecordedReopens);
+    }
 }
