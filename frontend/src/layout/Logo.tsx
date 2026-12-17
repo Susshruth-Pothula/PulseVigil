@@ -1,15 +1,9 @@
 export function Logo() {
   return (
     <span className="logo">
-      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-        <polyline
-          points="2,12 7,12 10,5 14,19 17,12 22,12"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+      <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <circle cx="10" cy="10" r="8.2" />
+        <path d="M2.5 10h4l2-4 3 8 2-4h4" strokeLinejoin="round" />
       </svg>
       PulseVigil
     </span>

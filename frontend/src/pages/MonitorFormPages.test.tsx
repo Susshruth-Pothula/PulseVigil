@@ -216,7 +216,7 @@ describe('roles', () => {
     renderAt('/')
 
     expect(await screen.findByRole('link', { name: 'Edit Shop' })).toHaveAttribute('href', '/monitors/7/edit')
-    expect(screen.getByRole('link', { name: '+ New monitor' })).toHaveAttribute('href', '/monitors/new')
+    expect(screen.getByRole('link', { name: 'New monitor' })).toHaveAttribute('href', '/monitors/new')
   })
 
   it('hides them from viewers', async () => {
@@ -229,7 +229,7 @@ describe('roles', () => {
 
     await screen.findByText('Shop')
     expect(screen.queryByRole('link', { name: 'Edit Shop' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '+ New monitor' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'New monitor' })).not.toBeInTheDocument()
   })
 
   it('sends viewers who open the form back to the list', async () => {

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { apiFetch, sessionStore } from './api/client.ts'
-import { authHeader, inMinutes, mockApi, saveSession } from './test/mockApi.ts'
+import { apiCalls, authHeader, inMinutes, mockApi, saveSession } from './test/mockApi.ts'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
 
@@ -46,7 +46,7 @@ describe('logging in', () => {
     expect(screen.getByText('admin')).toBeInTheDocument()
     expect(screen.getByText('ADMIN')).toBeInTheDocument()
     expect(sessionStore.get()?.token).toBe('t1')
-    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
+    expect(JSON.parse(apiCalls(fetchMock)[0][1]?.body as string)).toEqual({
       username: 'admin',
       password: 'correct-password',
     })
@@ -63,7 +63,7 @@ describe('logging in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid username or password')
     expect(screen.getByRole('heading', { name: 'Log in' })).toBeInTheDocument()
     expect(sessionStore.get()).toBeNull()
-    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(apiCalls(fetchMock)).toHaveLength(1)
   })
 
   it("says so when the server can't be reached", async () => {
@@ -87,7 +87,7 @@ describe('logging in', () => {
 
     expect(screen.getByText('Enter your username')).toBeInTheDocument()
     expect(screen.getByText('Enter your password')).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(apiCalls(fetchMock)).toHaveLength(0)
   })
 
   it('disables the button while waiting for the answer', async () => {
@@ -135,7 +135,7 @@ describe('staying logged in', () => {
     renderApp('/')
 
     expect(await screen.findByText('Your session expired. Log in again.')).toBeInTheDocument()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(apiCalls(fetchMock)).toHaveLength(0)
     expect(sessionStore.get()).toBeNull()
   })
 

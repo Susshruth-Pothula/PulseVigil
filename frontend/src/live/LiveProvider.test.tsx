@@ -4,7 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { FakeWebSocket } from '../test/fakeSocket.ts'
 import { inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
-import { reconnectDelay, UNAUTHORIZED_CLOSE } from './reconnect.ts'
+import {
+  busyRetryDelay,
+  GUEST_TIME_LIMIT_CLOSE,
+  reconnectDelay,
+  TOO_MANY_GUESTS_CLOSE,
+  UNAUTHORIZED_CLOSE,
+} from './reconnect.ts'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
 const LONGEST_RETRY_MS = 36_000
@@ -154,6 +160,127 @@ describe('live connection', () => {
     })
 
     expect(badge()).toBe('Live')
+  })
+})
+
+function guestApi(publicRead: boolean, extra: Record<string, () => Response> = {}) {
+  return mockApi({
+    'GET /api/public/settings': () => Response.json({ publicRead, contact: { email: null, linkedin: null } }),
+    'GET /api/monitors': () => Response.json([]),
+    ...extra,
+  })
+}
+
+async function renderAsGuest() {
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <App />
+    </MemoryRouter>,
+  )
+  await screen.findByText('Viewing read only')
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+}
+
+describe('live connection as a guest', () => {
+  it('asks to watch as a guest and shows when it is live', async () => {
+    guestApi(true)
+    await renderAsGuest()
+
+    const socket = FakeWebSocket.latest()
+    act(() => socket.open())
+    expect(authOf(socket)).toEqual([{ type: 'guest' }])
+    act(() => socket.receive({ type: 'ready' }))
+    expect(badge()).toBe('Live')
+  })
+
+  it('never connects while public read is off', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    guestApi(false)
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: 'Log in' })
+    await act(() => vi.advanceTimersByTimeAsync(LONGEST_RETRY_MS))
+
+    expect(FakeWebSocket.instances).toHaveLength(0)
+  })
+
+  it('waits about a minute when all guest slots are taken and says so', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    guestApi(true)
+    await renderAsGuest()
+    act(() => FakeWebSocket.latest().open())
+
+    act(() => FakeWebSocket.latest().serverClose(TOO_MANY_GUESTS_CLOSE))
+    expect(badge()).toBe('Live updates busy, refreshing every 30 s')
+    await act(() => vi.advanceTimersByTimeAsync(47_000))
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    await act(() => vi.advanceTimersByTimeAsync(26_000))
+    expect(FakeWebSocket.instances).toHaveLength(2)
+
+    act(() => FakeWebSocket.latest().accept())
+    expect(authOf(FakeWebSocket.latest())).toEqual([{ type: 'guest' }])
+    expect(badge()).toBe('Live')
+  })
+
+  it('reconnects quietly when the guest time limit ends the connection', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    guestApi(true)
+    await renderAsGuest()
+    act(() => FakeWebSocket.latest().accept())
+
+    act(() => FakeWebSocket.latest().serverClose(GUEST_TIME_LIMIT_CLOSE))
+    expect(badge()).toBe('Live')
+    await act(() => vi.advanceTimersByTimeAsync(1_210))
+    expect(FakeWebSocket.instances).toHaveLength(2)
+
+    act(() => FakeWebSocket.latest().accept())
+    expect(authOf(FakeWebSocket.latest())).toEqual([{ type: 'guest' }])
+    expect(badge()).toBe('Live')
+  })
+
+  it('stops when the backend refuses guests', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    guestApi(true)
+    await renderAsGuest()
+    act(() => FakeWebSocket.latest().open())
+
+    act(() => FakeWebSocket.latest().serverClose(UNAUTHORIZED_CLOSE))
+    expect(badge()).toBe('Offline, refreshing every 30 s')
+    await act(() => vi.advanceTimersByTimeAsync(LONGEST_RETRY_MS * 3))
+    expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
+  it('swaps the guest connection for a signed in one when you log in', async () => {
+    guestApi(true, {
+      'POST /api/auth/login': () => Response.json({ token: 't9', tokenType: 'Bearer', expiresAt: inMinutes(60) }),
+      'GET /api/auth/me': () => Response.json(admin),
+    })
+    await renderAsGuest()
+    const guest = FakeWebSocket.latest()
+    act(() => guest.accept())
+
+    fireEvent.click(screen.getByRole('link', { name: 'Log in' }))
+    await screen.findByRole('heading', { name: 'Log in' })
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+    await screen.findByRole('heading', { name: 'Monitors' })
+
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+    expect(guest.closedWith).toBe(1000)
+    act(() => FakeWebSocket.latest().open())
+    expect(authOf(FakeWebSocket.latest())).toEqual([{ type: 'auth', token: 't9' }])
+  })
+})
+
+describe('busy retry delay', () => {
+  it('is about a minute, varying by up to 20% either way', () => {
+    expect(busyRetryDelay(() => 0)).toBe(48_000)
+    expect(busyRetryDelay(() => 0.5)).toBe(60_000)
+    expect(busyRetryDelay(() => 0.999_999)).toBe(72_000)
   })
 })
 

@@ -1,23 +1,53 @@
-:root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1d212a;
-  --border: #272c37;
-  --text: #e6e8ec;
-  --muted: #8b93a1;
-  --up: #3fb950;
-  --down: #f85149;
-  --warn: #d29922;
-  --accent: #4c8dff;
-  --accent-text: #ffffff;
-  --radius: 8px;
+@font-face {
+  font-family: 'Geist';
+  src: url('./assets/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./assets/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #1c1f24;
+  --panel: #22262c;
+  --panel-2: #282c33;
+  --line: #343a42;
+  --line-soft: #2b3037;
+  --text: #e4e2dc;
+  --muted: #8d939b;
+  --faint: #646a72;
+  --up: #4fbf8b;
+  --down: #ef5a4c;
+  --warn: #e0803a;
+  --brass: #c9a45c;
+  --up-soft: rgb(79 191 139 / 0.13);
+  --down-soft: rgb(239 90 76 / 0.12);
+  --warn-soft: rgb(224 128 58 / 0.12);
+  --brass-soft: rgb(201 164 92 / 0.14);
+  --on-status: #1c1f24;
+
+  --border: var(--line);
+  --accent: var(--brass);
+  --accent-text: var(--bg);
+  --radius: 6px;
+
+  --sans: 'Geist', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  font-family: var(--sans);
   font-size: 14px;
   line-height: 1.5;
   color-scheme: dark;
   color: var(--text);
   background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
@@ -27,7 +57,14 @@ body {
 h1 {
   font-size: 22px;
   font-weight: 600;
+  letter-spacing: -0.015em;
   margin: 0 0 4px;
+}
+
+.num,
+code {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 input {
@@ -35,15 +72,13 @@ input {
   color: var(--text);
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 8px 10px;
 }
 
-input:focus-visible,
-.button:focus-visible,
-.nav-link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
 }
 
 input[aria-invalid='true'] {
@@ -52,8 +87,9 @@ input[aria-invalid='true'] {
 
 .button {
   font: inherit;
+  font-weight: 500;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 8px 14px;
   cursor: pointer;
 }
@@ -61,6 +97,10 @@ input[aria-invalid='true'] {
 .button.primary {
   background: var(--accent);
   color: var(--accent-text);
+}
+
+.button.primary:hover {
+  background: #d4b06a;
 }
 
 .button.primary:disabled {
@@ -80,4 +120,13 @@ input[aria-invalid='true'] {
 
 .muted {
   color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

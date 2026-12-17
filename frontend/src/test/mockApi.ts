@@ -1,9 +1,11 @@
 import { vi } from 'vitest'
+import { PRIVATE_SETTINGS } from '../api/publicSettings.ts'
 import type { AllUptime, MonitorUptime } from '../api/uptime.ts'
 
 type Handler = (init?: RequestInit) => Response | Promise<Response>
 
 const BACKGROUND: [RegExp, (match: RegExpExecArray) => unknown][] = [
+  [/^GET \/api\/public\/settings$/, () => PRIVATE_SETTINGS],
   [/^GET \/api\/incidents\?status=open&limit=500$/, () => []],
   [/^GET \/api\/monitors\/\d+\/incidents\?limit=10$/, () => []],
   [/^GET \/api\/uptime\?window=24h$/, () => noUptimeList()],
@@ -59,6 +61,10 @@ export function mockApi(routes: Record<string, Handler>) {
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
+}
+
+export function apiCalls(fetchMock: ReturnType<typeof mockApi>) {
+  return fetchMock.mock.calls.filter(([input]) => String(input) !== '/api/public/settings')
 }
 
 export function gate() {

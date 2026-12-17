@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
 import type { LiveMessage } from './events.ts'
 
-export type LiveStatus = 'connecting' | 'live' | 'reconnecting' | 'off'
+export type LiveStatus = 'connecting' | 'live' | 'reconnecting' | 'busy' | 'off'
 
 export type LiveState = {
   status: LiveStatus

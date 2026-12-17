@@ -4,6 +4,7 @@ const LABELS: Record<LiveStatus, string> = {
   connecting: 'Connecting...',
   live: 'Live',
   reconnecting: 'Reconnecting...',
+  busy: 'Live updates busy, refreshing every 30 s',
   off: 'Offline, refreshing every 30 s',
 }
 

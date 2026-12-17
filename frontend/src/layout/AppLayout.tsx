@@ -1,19 +1,22 @@
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/context.ts'
 import { LiveBadge } from '../live/LiveBadge.tsx'
 import { Logo } from './Logo.tsx'
 
 export function AppLayout() {
   const { user, logout } = useAuth()
+  const location = useLocation()
   const isAdmin = user?.roles.includes('ADMIN') ?? false
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <Logo />
+        <Link to="/" className="brand" aria-label="PulseVigil home">
+          <Logo />
+        </Link>
         {isAdmin && (
           <Link to="/monitors/new" className="button primary new-monitor">
-            + New monitor
+            New monitor
           </Link>
         )}
         <nav className="sidebar-nav" aria-label="Main">
@@ -29,21 +32,36 @@ export function AppLayout() {
         </nav>
         <div className="sidebar-footer">
           <LiveBadge />
-          <div className="current-user">
-            <span className="username">{user?.username}</span>
-            {user?.roles.map((role) => (
-              <span key={role} className="role-badge">
-                {role}
-              </span>
-            ))}
-          </div>
-          <button type="button" className="button ghost" onClick={logout}>
-            Log out
-          </button>
+          {user ? (
+            <>
+              <p className="current-user">
+                <span className="muted">Signed in as</span> <span className="username">{user.username}</span>
+                {user.roles.map((role) => (
+                  <span key={role} className="role-badge">
+                    {role}
+                  </span>
+                ))}
+              </p>
+              <button type="button" className="button ghost" onClick={logout}>
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="current-user muted">Viewing read only</p>
+              <Link
+                to="/login"
+                state={{ from: location.pathname + location.search }}
+                className="button ghost sidebar-login"
+              >
+                Log in
+              </Link>
+            </>
+          )}
         </div>
       </aside>
       <main className="page">
-        <Outlet />
+        <Outlet key={user?.username ?? 'guest'} />
       </main>
     </div>
   )
