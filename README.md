@@ -109,7 +109,7 @@ Then open http://localhost:5173 and log in as `admin`.
 The Vite dev server passes `/api` and `/ws` requests on to the backend at `http://localhost:8080`, so there's no CORS setup to do. If your backend runs somewhere else, set `BACKEND_URL` before `npm run dev`.
 
 What's in the dashboard so far:
-- The monitor list, with each monitor's status, its last 30 checks and how many of them were up
+- The monitor list: what every region saw over the last 30 check intervals, the majority under it and the verdict from the live quorum. So you can see why a monitor counts as down or why one failing region isn't enough. When an incident is open it says so and since when
 - A page per monitor with a response time chart of its last 200 checks
 - Forms to add and edit monitors, and buttons to pause, resume and delete them. These are only there for admins, viewers can look but not change anything.
 

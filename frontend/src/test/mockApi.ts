@@ -1,12 +1,13 @@
 import { vi } from 'vitest'
 import { PRIVATE_SETTINGS } from '../api/publicSettings.ts'
 import type { AllUptime, MonitorUptime } from '../api/uptime.ts'
+import { quorumPage } from './quorum.ts'
 
 type Handler = (init?: RequestInit) => Response | Promise<Response>
 
 const BACKGROUND: [RegExp, (match: RegExpExecArray) => unknown][] = [
   [/^GET \/api\/public\/settings$/, () => PRIVATE_SETTINGS],
-  [/^GET \/api\/incidents\?status=open&limit=500$/, () => []],
+  [/^GET \/api\/quorum\?after=0&limit=100$/, () => quorumPage([], { regions: ['local'] })],
   [/^GET \/api\/monitors\/\d+\/incidents\?limit=10$/, () => []],
   [/^GET \/api\/uptime\?window=24h$/, () => noUptimeList()],
   [/^GET \/api\/monitors\/(\d+)\/uptime$/, (match) => noUptime(Number(match[1]))],

@@ -6,6 +6,7 @@ import type { CheckResult, Monitor } from '../api/monitors.ts'
 import { LIVE_BACKSTOP_MS, MIN_RELOAD_GAP_MS, REFRESH_MS } from '../live/useRefreshLoop.ts'
 import { FakeWebSocket } from '../test/fakeSocket.ts'
 import { gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import { QUORUM_URL, quorum, quorumPage } from '../test/quorum.ts'
 
 const viewer = { username: 'viewer1', roles: ['VIEWER'] }
 
@@ -38,7 +39,7 @@ function result(status: 'UP' | 'DOWN', responseTimeMs: number): CheckResult[] {
   ]
 }
 
-const listResults = (id: number) => `GET /api/monitors/${id}/results?limit=30`
+const listResults = (id: number) => `GET /api/monitors/${id}/results?limit=34`
 const detailResults = (id: number) => `GET /api/monitors/${id}/results?limit=200`
 
 function renderAt(path: string) {
@@ -55,7 +56,7 @@ function calls(fetchMock: ReturnType<typeof mockApi>, key: string): number {
 }
 
 function row(name: string): HTMLElement {
-  return screen.getByText(name).closest('li')!
+  return screen.getByText(name).closest('tr')!
 }
 
 async function goLive() {
@@ -150,7 +151,7 @@ describe('monitor list, live', () => {
     expect(calls(fetchMock, listResults(99))).toBe(0)
   })
 
-  it('monitor and incident changes reload the list, at most once a second', async () => {
+  it('monitor changes reload the list, at most once a second', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = listApi()
     renderAt('/')
@@ -161,11 +162,166 @@ describe('monitor list, live', () => {
 
     for (let i = 0; i < 10; i++) {
       send({ type: 'monitor.changed', monitorId: 3, change: 'CREATED' })
-      send({ type: 'incident.changed', incidentId: 4, monitorId: 1, change: 'OPENED' })
     }
     await wait(MIN_RELOAD_GAP_MS * 3)
 
     expect(calls(fetchMock, 'GET /api/monitors')).toBe(3)
+  })
+
+  it('an incident change reloads the quorum, not every monitor', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = listApi()
+    renderAt('/')
+    await screen.findByText('API')
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    const before = [calls(fetchMock, QUORUM_URL), calls(fetchMock, 'GET /api/monitors')]
+
+    send({ type: 'incident.changed', incidentId: 4, monitorId: 1, change: 'OPENED' })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before[0] + 1)
+    expect(calls(fetchMock, 'GET /api/monitors')).toBe(before[1])
+  })
+
+  it('a burst of check results reloads the quorum once, so the verdicts follow', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let state: 'UP' | 'DOWN' = 'UP'
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1, 'API')]),
+      [QUORUM_URL]: () => Response.json(quorumPage([quorum(1, [state])], { regions: ['local'] })),
+      [listResults(1)]: () => Response.json([]),
+    })
+    renderAt('/')
+    await screen.findByText('API')
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    expect(row('API')).toHaveTextContent('1 of 1 up')
+    const before = calls(fetchMock, QUORUM_URL)
+
+    state = 'DOWN'
+    for (let i = 0; i < 10; i++) send({ type: 'check.result', monitorId: 1 })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+
+    await waitFor(() => expect(row('API')).toHaveTextContent('1 of 1 down'))
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before + 1)
+  })
+
+  it('never has two quorum requests at once, however many messages arrive', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let running = 0
+    let most = 0
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1, 'API')]),
+      [QUORUM_URL]: async () => {
+        running += 1
+        most = Math.max(most, running)
+        await new Promise((resolve) => setTimeout(resolve, 2_500))
+        running -= 1
+        return Response.json(quorumPage([quorum(1, ['UP'])], { regions: ['local'] }))
+      },
+      [listResults(1)]: () => Response.json([]),
+    })
+    renderAt('/')
+    await screen.findByText('API', undefined, { timeout: 4_000 })
+    await goLive()
+    await wait(6_000)
+    const before = calls(fetchMock, QUORUM_URL)
+
+    for (let i = 0; i < 40; i++) {
+      send({ type: 'check.result', monitorId: 1 })
+      await wait(250)
+    }
+
+    expect(calls(fetchMock, QUORUM_URL)).toBeGreaterThan(before + 1)
+    expect(most).toBe(1)
+  })
+
+  it("doesn't keep saying up when every check stops", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let state: 'UP' | 'STALE' = 'UP'
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json([monitor(1, 'API')]),
+      [QUORUM_URL]: () => Response.json(quorumPage([quorum(1, [state])], { regions: ['local'] })),
+      [listResults(1)]: () => Response.json([]),
+    })
+    renderAt('/')
+    await screen.findByText('API')
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    const before = calls(fetchMock, QUORUM_URL)
+
+    state = 'STALE'
+    await wait(90_000)
+    expect(row('API')).toHaveTextContent('1 of 1 up')
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before)
+
+    await wait(6_000)
+    expect(row('API')).toHaveTextContent('Not enough data0 of 1 regions reporting')
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before + 1)
+
+    await wait(60_000)
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before + 1)
+  })
+
+  it("a late answer doesn't bring a removed monitor back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const slow = gate()
+    let shown = [monitor(1, 'API'), monitor(2, 'Shop')]
+    let hold = false
+    let held = 0
+    mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors': () => Response.json(shown),
+      [listResults(1)]: () => Response.json([]),
+      [listResults(2)]: async () => {
+        if (hold) {
+          held += 1
+          await slow.wait()
+        }
+        return Response.json(result('UP', 200))
+      },
+    })
+    renderAt('/')
+    await screen.findByText('Shop')
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+
+    hold = true
+    send({ type: 'check.result', monitorId: 2 })
+    await wait(MIN_RELOAD_GAP_MS)
+    expect(held).toBe(1)
+    shown = [monitor(1, 'API')]
+    send({ type: 'monitor.changed', monitorId: 2, change: 'DELETED' })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    expect(screen.queryByText('Shop')).not.toBeInTheDocument()
+
+    slow.open()
+    await wait(MIN_RELOAD_GAP_MS)
+    expect(screen.queryByText('Shop')).not.toBeInTheDocument()
+    expect(screen.getByText('API')).toBeInTheDocument()
+  })
+
+  it('other pages leave the quorum alone on check results', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/incidents?status=open&limit=100': () => Response.json([]),
+      'GET /api/incidents?status=all&limit=100': () => Response.json([]),
+    })
+    renderAt('/incidents')
+    await screen.findByRole('heading', { name: 'Incidents' })
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    const before = calls(fetchMock, QUORUM_URL)
+
+    send({ type: 'check.result', monitorId: 1 })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before)
   })
 
   it('reloads for events start at least a second apart', async () => {

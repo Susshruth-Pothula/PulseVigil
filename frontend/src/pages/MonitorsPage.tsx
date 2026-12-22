@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { isAbortError } from '../api/client.ts'
-import { listIncidents, OPEN_COUNT_LIMIT } from '../api/incidents.ts'
-import { recentResults } from '../api/monitors.ts'
+import { regionResults } from '../api/monitors.ts'
 import { listUptime, type AllUptime } from '../api/uptime.ts'
 import { useAuth } from '../auth/context.ts'
 import { useLiveMessages } from '../live/context.ts'
 import { MIN_RELOAD_GAP_MS, useRefreshLoop } from '../live/useRefreshLoop.ts'
-import { loadMonitorViews, MAX_PARALLEL_REQUESTS } from '../monitors/loadMonitors.ts'
-import { MonitorRow } from '../monitors/MonitorRow.tsx'
-import { countByStatus, mapWithLimit, type MonitorView } from '../monitors/status.ts'
-import { StatusSummary } from '../monitors/StatusSummary.tsx'
+import { loadMonitorRows, MAX_PARALLEL_REQUESTS, type MonitorRowData } from '../monitors/loadMonitors.ts'
+import { MonitorTable } from '../monitors/MonitorTable.tsx'
+import { Readout } from '../monitors/Readout.tsx'
+import { resultsLimit } from '../monitors/regionLanes.ts'
+import { mapWithLimit } from '../monitors/status.ts'
 import { overallUptime, rowUptime } from '../monitors/uptime.ts'
+import { overviewOf, ruleText } from '../monitors/verdict.ts'
+import { useQuorum } from '../quorum/context.ts'
 
 export { REFRESH_MS } from '../live/useRefreshLoop.ts'
 
 export function MonitorsPage() {
   const { user } = useAuth()
   const isAdmin = user?.roles.includes('ADMIN') ?? false
+  const { snapshot, error: quorumError, settled, reload: reloadQuorum } = useQuorum()
+  const limit = resultsLimit(snapshot?.regions.length ?? 1)
 
-  const [views, setViews] = useState<MonitorView[] | null>(null)
-  const [openIncidents, setOpenIncidents] = useState<number | null>(null)
+  const [views, setViews] = useState<MonitorRowData[] | null>(null)
   const [uptime, setUptime] = useState<AllUptime | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -30,12 +33,8 @@ export function MonitorsPage() {
     async (signal) => {
       const startedAt = performance.now()
       try {
-        const [loaded, open, loadedUptime] = await Promise.all([
-          loadMonitorViews(signal),
-          listIncidents('open', OPEN_COUNT_LIMIT, signal).catch((err: unknown) => {
-            if (isAbortError(err)) throw err
-            return null
-          }),
+        const [loaded, loadedUptime] = await Promise.all([
+          loadMonitorRows(limit, signal),
           listUptime(signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
@@ -55,7 +54,6 @@ export function MonitorsPage() {
             resultsRequestedAt.current.set(view.monitor.id, startedAt)
           }
         }
-        setOpenIncidents(open === null ? null : open.length)
         setUptime(loadedUptime)
         setError(null)
       } catch (err) {
@@ -63,7 +61,8 @@ export function MonitorsPage() {
         setError(err instanceof Error ? err.message : 'Something went wrong.')
       }
     },
-    [attempt],
+    [attempt, limit],
+    settled,
   )
 
   const dirty = useRef(new Set<number>())
@@ -91,7 +90,7 @@ export function MonitorsPage() {
     for (const id of ids) resultsRequestedAt.current.set(id, requestedAt)
     const fetched = await mapWithLimit(ids, MAX_PARALLEL_REQUESTS, async (id) => {
       try {
-        return { id, results: await recentResults(id, signal) }
+        return { id, results: await regionResults(id, limit, signal) }
       } catch {
         return null
       }
@@ -112,6 +111,7 @@ export function MonitorsPage() {
     switch (message.type) {
       case 'check.result':
         if (!views?.some((view) => view.monitor.id === message.monitorId)) return
+        reloadQuorum()
         dirty.current.add(message.monitorId)
         if (resultsTimer.current === undefined) {
           resultsTimer.current = setTimeout(() => void refreshResults(), MIN_RELOAD_GAP_MS)
@@ -119,7 +119,6 @@ export function MonitorsPage() {
         return
       case 'ready':
       case 'monitor.changed':
-      case 'incident.changed':
         reload()
     }
   })
@@ -133,51 +132,55 @@ export function MonitorsPage() {
 
   return (
     <div className="monitors-page">
-      <div className="monitors-main">
-        <h1>Monitors</h1>
-        <p className="muted page-intro">The latest result, the last 30 checks and the uptime over 24 hours for each monitor.</p>
+      <h1>Monitors</h1>
+      {snapshot && <p className="muted page-intro">{ruleText(snapshot.regions)}</p>}
 
-        {views === null && error && (
-          <div className="load-error" role="alert">
-            <p>Couldn't load monitors. {error}</p>
-            <button type="button" className="button ghost" onClick={retry}>
-              Try again
-            </button>
-          </div>
-        )}
-        {views === null && !error && <p className="muted">Loading monitors...</p>}
+      {views === null && error && (
+        <div className="load-error" role="alert">
+          <p>Couldn't load monitors. {error}</p>
+          <button type="button" className="button ghost" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      )}
+      {views === null && !error && <p className="muted">Loading monitors...</p>}
 
-        {views !== null && error && (
-          <p className="refresh-error" role="status">
-            Couldn't refresh. Showing the last loaded data. {error}
-          </p>
-        )}
+      {views !== null && error && (
+        <p className="refresh-error" role="status">
+          Couldn't refresh. Showing the last loaded data. {error}
+        </p>
+      )}
 
-        {views === null ? null : views.length === 0 ? (
-          <div className="empty-state">
-            <h2>No monitors yet</h2>
-            <p className="muted">
-              {isAdmin ? 'Monitors you add will show up here.' : 'An admin can add monitors.'}
-            </p>
-          </div>
-        ) : (
-          <ul className="monitor-list">
-            {views.map((view) => (
-              <MonitorRow
-                key={view.monitor.id}
-                view={view}
-                canEdit={isAdmin}
-                uptime={uptime === null ? undefined : rowUptime(uptimeById.get(view.monitor.id))}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
+      {views !== null && quorumError && (
+        <p className="refresh-error" role="status">
+          {snapshot
+            ? "Couldn't refresh the live quorum. Showing the last loaded verdicts."
+            : "Couldn't load the live quorum, so there are no verdicts."}{' '}
+          {quorumError}
+        </p>
+      )}
+
       {views !== null && (
-        <StatusSummary
-          counts={countByStatus(views)}
-          openIncidents={openIncidents}
+        <Readout
+          overview={snapshot && overviewOf(snapshot)}
           uptime={uptime === null ? undefined : overallUptime(uptime.monitors)}
+        />
+      )}
+
+      {views === null ? null : views.length === 0 ? (
+        <div className="empty-state">
+          <h2>No monitors yet</h2>
+          <p className="muted">
+            {isAdmin ? 'Monitors you add will show up here.' : 'An admin can add monitors.'}
+          </p>
+        </div>
+      ) : (
+        <MonitorTable
+          rows={views}
+          snapshot={snapshot}
+          limit={limit}
+          uptimeOf={(id) => (uptime === null ? undefined : rowUptime(uptimeById.get(id)))}
+          canEdit={isAdmin}
         />
       )}
     </div>

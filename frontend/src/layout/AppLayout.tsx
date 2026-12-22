@@ -1,11 +1,25 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/context.ts'
 import { LiveBadge } from '../live/LiveBadge.tsx'
+import { overviewOf } from '../monitors/verdict.ts'
+import { useQuorum } from '../quorum/context.ts'
+import { QuorumProvider } from '../quorum/QuorumProvider.tsx'
 import { Logo } from './Logo.tsx'
 
 export function AppLayout() {
+  const { user } = useAuth()
+  return (
+    <QuorumProvider key={user?.username ?? 'guest'}>
+      <Shell />
+    </QuorumProvider>
+  )
+}
+
+function Shell() {
   const { user, logout } = useAuth()
   const location = useLocation()
+  const { snapshot } = useQuorum()
+  const overview = snapshot && overviewOf(snapshot)
   const isAdmin = user?.roles.includes('ADMIN') ?? false
 
   return (
@@ -21,10 +35,13 @@ export function AppLayout() {
         )}
         <nav className="sidebar-nav" aria-label="Main">
           <NavLink to="/" end className="nav-link">
-            Monitors
+            Monitors {overview && <span className="num">{overview.total}</span>}
           </NavLink>
           <NavLink to="/incidents" className="nav-link">
-            Incidents
+            Incidents{' '}
+            {overview !== null && overview.openIncidents > 0 && (
+              <span className="num hot">{overview.openIncidents} open</span>
+            )}
           </NavLink>
           <NavLink to="/status" className="nav-link">
             Status page
@@ -61,7 +78,7 @@ export function AppLayout() {
         </div>
       </aside>
       <main className="page">
-        <Outlet key={user?.username ?? 'guest'} />
+        <Outlet />
       </main>
     </div>
   )

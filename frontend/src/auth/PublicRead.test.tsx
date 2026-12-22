@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import App from '../App.tsx'
-import { authHeader, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import { authHeader, gate, inMinutes, mockApi, saveSession } from '../test/mockApi.ts'
+import { QUORUM_URL, quorum, quorumPage } from '../test/quorum.ts'
 
 const admin = { username: 'admin', roles: ['ADMIN'] }
 const viewer = { username: 'sam', roles: ['VIEWER'] }
@@ -139,6 +140,33 @@ describe('signed out with public read on', () => {
     const lastLoad = fetchMock.mock.calls.filter(([url]) => url === '/api/monitors').at(-1)
     expect(authHeader(lastLoad?.[1])).toBeNull()
   })
+
+  it("doesn't show a guest an answer that was still on its way when you logged out", async () => {
+    saveSession('t1', inMinutes(30))
+    const slow = gate()
+    let signedIn: AbortSignal | null | undefined
+    mockApi({
+      ...settings(OPEN),
+      'GET /api/auth/me': () => Response.json(admin),
+      'GET /api/monitors': () => Response.json([shop]),
+      [QUORUM_URL]: async (init) => {
+        if (authHeader(init) === null) return Response.json(quorumPage([quorum(7, ['UP'])], { regions: ['local'] }))
+        signedIn = init?.signal
+        await slow.wait()
+        return Response.json(quorumPage([quorum(7, ['DOWN'])], { regions: ['local'] }))
+      },
+    })
+    renderApp('/')
+    await waitFor(() => expect(signedIn).toBeDefined())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(await screen.findByText('1 of 1 up')).toBeInTheDocument()
+    expect(signedIn?.aborted).toBe(true)
+
+    await act(async () => slow.open())
+    expect(screen.getByText('1 of 1 up')).toBeInTheDocument()
+    expect(screen.queryByText('1 of 1 down')).not.toBeInTheDocument()
+  })
 })
 
 describe('signed in', () => {
@@ -166,7 +194,7 @@ describe('signed in', () => {
     renderApp('/incidents')
 
     await screen.findByRole('heading', { name: 'Incidents' })
-    expect(screen.getByRole('link', { name: 'Incidents' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: 'Monitors' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: /^Incidents/ })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: /^Monitors/ })).not.toHaveAttribute('aria-current')
   })
 })

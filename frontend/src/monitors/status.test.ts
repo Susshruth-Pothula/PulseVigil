@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CheckResult, Monitor } from '../api/monitors.ts'
-import { countByStatus, formatInterval, mapWithLimit, statusOf } from './status.ts'
+import { formatInterval, mapWithLimit, statusOf } from './status.ts'
 
 function monitor(overrides: Partial<Monitor> = {}): Monitor {
   return {
@@ -38,21 +38,6 @@ describe('statusOf', () => {
   it('is pending before the first check and unknown when results failed to load', () => {
     expect(statusOf({ monitor: monitor(), results: [] })).toBe('pending')
     expect(statusOf({ monitor: monitor(), results: null })).toBe('unknown')
-  })
-})
-
-describe('countByStatus', () => {
-  it('counts every status, including unknown', () => {
-    const counts = countByStatus([
-      { monitor: monitor(), results: [result('UP')] },
-      { monitor: monitor(), results: [result('UP')] },
-      { monitor: monitor(), results: [result('DOWN')] },
-      { monitor: monitor({ enabled: false }), results: [] },
-      { monitor: monitor(), results: [] },
-      { monitor: monitor(), results: null },
-    ])
-
-    expect(counts).toEqual({ up: 2, down: 1, paused: 1, pending: 1, unknown: 1 })
   })
 })
 

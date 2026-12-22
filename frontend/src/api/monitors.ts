@@ -25,6 +25,8 @@ export type CheckResult = {
   error: string | null
 }
 
+export type RegionCheckResult = CheckResult & { region: string }
+
 export type MonitorInput = {
   name: string
   type: MonitorType
@@ -78,6 +80,15 @@ export const CHART_CHECKS = 200
 
 export function listMonitors(signal?: AbortSignal): Promise<Monitor[]> {
   return apiFetch<Monitor[]>('/api/monitors', { signal })
+}
+
+export async function regionResults(
+  monitorId: number,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<RegionCheckResult[]> {
+  const results = await apiFetch<RegionCheckResult[]>(`/api/monitors/${monitorId}/results?limit=${limit}`, { signal })
+  return [...results].sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))
 }
 
 export async function recentResults(

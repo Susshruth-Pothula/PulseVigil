@@ -19,16 +19,6 @@ export function statusOf({ monitor, results }: MonitorView): MonitorStatus {
   return results[0].status === 'UP' ? 'up' : 'down'
 }
 
-export type StatusCounts = Record<MonitorStatus, number>
-
-export function countByStatus(views: MonitorView[]): StatusCounts {
-  const counts: StatusCounts = { up: 0, down: 0, paused: 0, pending: 0, unknown: 0 }
-  for (const view of views) {
-    counts[statusOf(view)] += 1
-  }
-  return counts
-}
-
 export function formatInterval(seconds: number): string {
   if (seconds % 3600 === 0) return `${seconds / 3600} h`
   if (seconds % 60 === 0) return `${seconds / 60} min`

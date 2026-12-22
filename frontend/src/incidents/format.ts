@@ -26,3 +26,11 @@ export function reopenText(reopenCount: number): string | null {
   if (reopenCount === 0) return null
   return reopenCount === 1 ? 'went down again once after recovering' : `went down again ${reopenCount} times after recovering`
 }
+
+export function formatClock(iso: string, now = Date.now()): string {
+  const date = new Date(iso)
+  const time: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString(undefined, time)
+    : date.toLocaleString(undefined, { day: 'numeric', month: 'short', ...time })
+}

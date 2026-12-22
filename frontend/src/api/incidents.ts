@@ -19,7 +19,6 @@ export type Incident = {
 export type IncidentFilter = 'open' | 'all'
 
 export const INCIDENTS_PAGE_LIMIT = 100
-export const OPEN_COUNT_LIMIT = 500
 export const MONITOR_INCIDENTS = 10
 
 export function listIncidents(filter: IncidentFilter, limit: number, signal?: AbortSignal): Promise<Incident[]> {

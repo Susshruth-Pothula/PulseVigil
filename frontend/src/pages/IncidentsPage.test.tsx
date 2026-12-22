@@ -157,7 +157,7 @@ describe('incidents page', () => {
     })
 
     renderAt('/')
-    fireEvent.click(await screen.findByRole('link', { name: 'Incidents' }))
+    fireEvent.click(await screen.findByRole('link', { name: /^Incidents/ }))
 
     expect(await screen.findByRole('heading', { name: 'Incidents', level: 1 })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('Connection refused')).toBeInTheDocument())
