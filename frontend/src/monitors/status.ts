@@ -1,24 +1,3 @@
-import type { CheckResult, Monitor } from '../api/monitors.ts'
-
-export type MonitorView = { monitor: Monitor; results: CheckResult[] | null }
-
-export type MonitorStatus = 'up' | 'down' | 'paused' | 'pending' | 'unknown'
-
-export const STATUS_LABELS: Record<MonitorStatus, string> = {
-  up: 'Up',
-  down: 'Down',
-  paused: 'Paused',
-  pending: 'Pending',
-  unknown: 'Unknown',
-}
-
-export function statusOf({ monitor, results }: MonitorView): MonitorStatus {
-  if (!monitor.enabled) return 'paused'
-  if (results === null) return 'unknown'
-  if (results.length === 0) return 'pending'
-  return results[0].status === 'UP' ? 'up' : 'down'
-}
-
 export function formatInterval(seconds: number): string {
   if (seconds % 3600 === 0) return `${seconds / 3600} h`
   if (seconds % 60 === 0) return `${seconds / 60} min`

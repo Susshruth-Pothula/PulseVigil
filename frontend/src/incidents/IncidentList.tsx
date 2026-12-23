@@ -64,7 +64,10 @@ export function IncidentList({ incidents, canAcknowledge, showMonitor, onChanged
                       {incident.monitorName ?? `Monitor ${incident.monitorId}`}
                     </Link>
                   )}
-                  <p className="incident-cause">{incident.cause ?? 'No error message'}</p>
+                  <p className="incident-cause">
+                    {!showMonitor && <span className="num muted">#{incident.id} </span>}
+                    {incident.cause ?? 'No error message'}
+                  </p>
                   <p className="muted incident-meta">
                     Started {formatTime(incident.startedAt)} · {incident.open ? 'down for ' : 'lasted '}
                     {incidentDuration(incident.startedAt, incident.resolvedAt)} ·{' '}

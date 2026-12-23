@@ -105,7 +105,7 @@ export function overviewOf(snapshot: QuorumSnapshot): Overview {
   return overview
 }
 
-function listOf(names: string[]): string {
+export function listOf(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 

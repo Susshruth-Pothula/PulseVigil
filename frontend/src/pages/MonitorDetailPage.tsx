@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError, isAbortError } from '../api/client.ts'
 import {
   CHART_CHECKS,
   deleteMonitor,
   getMonitor,
-  recentResults,
+  regionResults,
   setMonitorEnabled,
-  type CheckResult,
   type Monitor,
+  type RegionCheckResult,
 } from '../api/monitors.ts'
 import { monitorIncidents, type Incident } from '../api/incidents.ts'
 import { monitorUptime, type MonitorUptime } from '../api/uptime.ts'
@@ -16,16 +16,21 @@ import { useAuth } from '../auth/context.ts'
 import { useLiveMessages } from '../live/context.ts'
 import { useRefreshLoop } from '../live/useRefreshLoop.ts'
 import { IncidentList } from '../incidents/IncidentList.tsx'
-import { summarize } from '../monitors/chartGeometry.ts'
-import { HeartbeatBars } from '../monitors/HeartbeatBars.tsx'
+import { regionOrder, summarize } from '../monitors/chartGeometry.ts'
+import type { Histories } from '../monitors/incidentMarkers.ts'
+import { loadHistories, type KnownHistories } from '../monitors/loadHistories.ts'
+import { QuorumPanel } from '../monitors/QuorumPanel.tsx'
+import { DETAIL_COLUMNS, resultsLimit } from '../monitors/regionLanes.ts'
 import { ResponseTimeChart } from '../monitors/ResponseTimeChart.tsx'
-import { formatInterval, STATUS_LABELS, statusOf } from '../monitors/status.ts'
+import { formatInterval } from '../monitors/status.ts'
 import { UptimePanel } from '../monitors/UptimePanel.tsx'
+import { useQuorum } from '../quorum/context.ts'
 
 type Loaded = {
   monitor: Monitor
-  results: CheckResult[]
+  results: RegionCheckResult[]
   incidents: Incident[] | null
+  histories: Histories
   incidentsStale: boolean
   uptime: MonitorUptime | null
   uptimeStale: boolean
@@ -54,12 +59,18 @@ export function MonitorDetailPage() {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const cancelDeleteRef = useRef<HTMLButtonElement>(null)
 
+  const { snapshot, error: quorumError, settled, reload: reloadQuorum } = useQuorum()
+  const quorum = snapshot?.monitors.get(id) ?? null
+  const configured = snapshot?.regions
+  const limit = Math.max(CHART_CHECKS, resultsLimit(configured?.length ?? 1, DETAIL_COLUMNS))
+  const knownHistories = useRef<KnownHistories>(new Map())
+
   const reload = useRefreshLoop(
     async (signal) => {
       try {
         const [monitor, results, incidents, uptime] = await Promise.all([
           getMonitor(id, signal),
-          recentResults(id, signal, CHART_CHECKS),
+          regionResults(id, limit, signal),
           monitorIncidents(id, signal).catch((err: unknown) => {
             if (isAbortError(err)) throw err
             return null
@@ -69,11 +80,13 @@ export function MonitorDetailPage() {
             return null
           }),
         ])
+        const histories = await loadHistories(incidents ?? [], monitor, results, knownHistories.current, signal)
         if (signal.aborted) return
         setData((previous) => ({
           monitor,
           results,
           incidents: incidents ?? previous?.incidents ?? null,
+          histories: incidents === null ? (previous?.histories ?? histories) : histories,
           incidentsStale: incidents === null && (previous?.incidents ?? null) !== null,
           uptime: uptime ?? previous?.uptime ?? null,
           uptimeStale: uptime === null && (previous?.uptime ?? null) !== null,
@@ -88,7 +101,7 @@ export function MonitorDetailPage() {
         setError(err instanceof Error ? err.message : 'Something went wrong.')
       }
     },
-    [id, attempt],
+    [id, attempt, limit],
     validId && !notFound,
   )
 
@@ -100,6 +113,7 @@ export function MonitorDetailPage() {
         setNotFound(true)
       } else {
         reload()
+        if (message.type === 'check.result') reloadQuorum()
       }
     }
   })
@@ -119,6 +133,7 @@ export function MonitorDetailPage() {
     try {
       await setMonitorEnabled(id, !data.monitor.enabled)
       setAttempt((n) => n + 1)
+      reloadQuorum()
     } catch (err) {
       if (isGone(err)) setNotFound(true)
       else setActionError(actionMessage(err))
@@ -140,6 +155,11 @@ export function MonitorDetailPage() {
     }
   }
 
+  const results = data?.results
+  const regions = useMemo(() => regionOrder(configured ?? [], results ?? []), [configured, results])
+  const chartResults = useMemo(() => results?.slice(0, CHART_CHECKS) ?? [], [results])
+  const average = useMemo(() => summarize(chartResults).average, [chartResults])
+
   if (!validId || notFound) {
     return (
       <>
@@ -152,10 +172,6 @@ export function MonitorDetailPage() {
   }
 
   const monitor = data?.monitor
-  const results = data?.results ?? null
-  const status = data ? statusOf({ monitor: data.monitor, results: data.results }) : null
-  const latest = results?.[0]
-  const summary = results ? summarize(results) : null
 
   return (
     <div className="detail-page">
@@ -164,10 +180,22 @@ export function MonitorDetailPage() {
       </p>
       <div className="detail-header">
         <div className="detail-title">
-          <h1>{monitor?.name ?? 'Monitor'}</h1>
+          <h1>
+            {monitor?.name ?? 'Monitor'}
+            {monitor?.inMaintenance && <span className="tag">Maintenance</span>}
+          </h1>
           {monitor && (
             <p className="muted detail-meta">
-              {monitor.type} · every {formatInterval(monitor.intervalSeconds)} · <span className="target">{monitor.target}</span>
+              {monitor.type} check
+              {monitor.target && (
+                <>
+                  {' '}
+                  of <code>{monitor.target}</code>
+                </>
+              )}{' '}
+              every {formatInterval(monitor.intervalSeconds)}
+              {monitor.expectedStatus !== null && `, expects HTTP ${monitor.expectedStatus}`}, times out after{' '}
+              {monitor.timeoutMs} ms
             </p>
           )}
         </div>
@@ -229,42 +257,29 @@ export function MonitorDetailPage() {
         </p>
       )}
 
-      {data && status && (
+      {data && (
         <>
-          <div className="status-strip">
-            <HeartbeatBars results={data.results} />
-            <span className="status-tags">
-              {data.monitor.inMaintenance && <span className="maintenance-badge">Maintenance</span>}
-              <span className={`status-pill ${status}`}>{STATUS_LABELS[status]}</span>
-            </span>
-          </div>
-          {latest?.status === 'DOWN' && latest.error && monitor?.enabled && (
-            <p className="latest-error">Last check failed: {latest.error}</p>
-          )}
-
-          <dl className="stat-row">
-            <div>
-              <dt>Latest response</dt>
-              <dd>{latest ? `${latest.responseTimeMs} ms` : '–'}</dd>
-            </div>
-            <div>
-              <dt>Average response</dt>
-              <dd>{summary?.average === null || !summary ? '–' : `${summary.average} ms`}</dd>
-            </div>
-          </dl>
+          <QuorumPanel
+            monitor={data.monitor}
+            quorum={quorum}
+            feedError={quorumError}
+            loading={!settled}
+            regions={regions}
+            results={data.results}
+            limit={limit}
+            incidents={data.incidents}
+            histories={data.histories}
+            uptime={data.uptime?.regions24h ?? null}
+          />
 
           {data.uptimeStale && (
             <p className="refresh-error" role="status">
               Couldn't refresh uptime. Showing the last loaded numbers.
             </p>
           )}
-          {data.uptime === null ? (
-            <p className="muted">Couldn't load uptime.</p>
-          ) : (
-            <UptimePanel uptime={data.uptime} />
-          )}
+          <UptimePanel uptime={data.uptime} average={average} />
 
-          <ResponseTimeChart results={data.results} intervalSeconds={data.monitor.intervalSeconds} />
+          <ResponseTimeChart results={chartResults} regions={regions} intervalSeconds={data.monitor.intervalSeconds} />
 
           <section className="incidents-panel" aria-labelledby="incidents-title">
             <h2 id="incidents-title">Incidents</h2>

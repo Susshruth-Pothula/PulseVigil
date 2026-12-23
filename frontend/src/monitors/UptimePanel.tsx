@@ -6,26 +6,28 @@ function uptimeText(uptime: number | null): string {
   return uptime === null ? 'No data' : formatUptime(uptime)
 }
 
-export function UptimePanel({ uptime }: { uptime: MonitorUptime }) {
-  const roughWindows = uptime.windows.filter((window) => window.maintenanceExclusion === 'HOURLY_BEFORE_EXACT_FROM')
+export function UptimePanel({ uptime, average }: { uptime: MonitorUptime | null; average: number | null }) {
+  const roughWindows =
+    uptime?.windows.filter((window) => window.maintenanceExclusion === 'HOURLY_BEFORE_EXACT_FROM') ?? []
 
   return (
-    <section className="uptime-panel" aria-labelledby="uptime-title">
-      <h2 id="uptime-title">Uptime</h2>
-      <dl className="stat-row uptime-row">
-        {uptime.windows.map((window) => (
-          <div key={window.window}>
-            <dt>Uptime {window.window}</dt>
-            <dd>{uptimeText(window.uptime)}</dd>
+    <section className="figures-section" aria-label="Uptime, response and SLO">
+      <div className="figures">
+        <dl>
+          {uptime?.windows.map((window) => (
+            <div key={window.window}>
+              <dt>Uptime {window.window}</dt>
+              <dd className="num">{uptimeText(window.uptime)}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Average response</dt>
+            <dd className="num">{average === null ? '–' : `${average} ms`}</dd>
           </div>
-        ))}
-      </dl>
-      {uptime.regions24h.length > 0 && (
-        <p className="muted uptime-regions">
-          Per region, 24h:{' '}
-          {uptime.regions24h.map((region) => `${region.region} ${uptimeText(region.uptime)}`).join(' · ')}
-        </p>
-      )}
+        </dl>
+        {uptime && <SloFigure slo={uptime.slo} />}
+      </div>
+      {uptime === null && <p className="muted uptime-note">Couldn't load uptime.</p>}
       {roughWindows.length > 0 && (
         <p className="muted uptime-note">
           {roughWindows.map((window) => window.window).join(' and ')}: before {formatTime(roughWindows[0].exactFrom)},
@@ -33,64 +35,47 @@ export function UptimePanel({ uptime }: { uptime: MonitorUptime }) {
           either.
         </p>
       )}
-      <SloPanel slo={uptime.slo} />
     </section>
   )
 }
 
-function SloPanel({ slo }: { slo: Slo }) {
+function SloFigure({ slo }: { slo: Slo }) {
+  const remaining = slo.uptime === null ? null : slo.errorBudgetRemaining
+  const overspent = remaining !== null && remaining < 0
+  const percent = remaining === null ? null : budgetPercent(remaining)
+
   return (
-    <div className="slo-panel" role="group" aria-labelledby="slo-title">
-      <div className="slo-head">
-        <h3 id="slo-title">
-          SLO: {formatUptime(slo.target)} over {slo.window}
-        </h3>
+    <div className="slo-figure" role="group" aria-labelledby="slo-title">
+      <h3 id="slo-title">
+        SLO: {formatUptime(slo.target)} over {slo.window}
         {slo.met !== null && (
           <span className={`slo-pill ${slo.met ? 'met' : 'missed'}`}>{slo.met ? 'Met' : 'Not met'}</span>
         )}
-      </div>
-      {slo.uptime === null || slo.errorBudgetRemaining === null ? (
+      </h3>
+      {percent === null ? (
         <p className="muted">No data yet</p>
       ) : (
-        <SloBudget
-          uptime={slo.uptime}
-          remaining={slo.errorBudgetRemaining}
-          used={slo.usedDowntimeMinutes}
-          allowed={slo.allowedDowntimeMinutes}
-          window={slo.window}
-        />
+        <>
+          <p className="budget-label">
+            Error budget left{' '}
+            <strong className={`num${overspent ? ' overspent' : ''}`}>
+              {percent}%{overspent && ' (overspent)'}
+            </strong>
+          </p>
+          <div className="budget-bar" aria-hidden="true">
+            <div
+              className={`budget-fill${overspent ? ' overspent' : ''}`}
+              style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+            />
+          </div>
+          {slo.usedDowntimeMinutes !== null && (
+            <p className="muted budget-minutes">
+              About {slo.usedDowntimeMinutes} of {slo.allowedDowntimeMinutes} min downtime budget used (an estimate:
+              uptime counts checks, not minutes)
+            </p>
+          )}
+        </>
       )}
     </div>
-  )
-}
-
-type BudgetProps = { uptime: number; remaining: number; used: number | null; allowed: number; window: string }
-
-function SloBudget({ uptime, remaining, used, allowed, window }: BudgetProps) {
-  const percent = budgetPercent(remaining)
-  const overspent = remaining < 0
-  const width = Math.min(100, Math.max(0, percent))
-  return (
-    <>
-      <p className="slo-uptime">
-        Uptime {window}: <strong>{formatUptime(uptime)}</strong>
-      </p>
-      <div className="budget">
-        <div className="budget-label">
-          <span>Error budget left</span>
-          <strong className={overspent ? 'overspent' : undefined}>
-            {percent}%{overspent && ' (overspent)'}
-          </strong>
-        </div>
-        <div className="budget-bar" aria-hidden="true">
-          <div className={`budget-fill${overspent ? ' overspent' : ''}`} style={{ width: `${width}%` }} />
-        </div>
-      </div>
-      {used !== null && (
-        <p className="muted budget-minutes">
-          About {used} of {allowed} min downtime budget used (an estimate: uptime counts checks, not minutes)
-        </p>
-      )}
-    </>
   )
 }

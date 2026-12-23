@@ -1,45 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CheckResult, Monitor } from '../api/monitors.ts'
-import { formatInterval, mapWithLimit, statusOf } from './status.ts'
-
-function monitor(overrides: Partial<Monitor> = {}): Monitor {
-  return {
-    id: 1,
-    name: 'Example',
-    type: 'HTTP',
-    target: 'https://example.com',
-    intervalSeconds: 60,
-    timeoutMs: 5000,
-    expectedStatus: null,
-    enabled: true,
-    createdAt: '2026-11-28T10:00:00Z',
-    updatedAt: '2026-11-28T10:00:00Z',
-    onStatusPage: false,
-    inMaintenance: false,
-    ...overrides,
-  }
-}
-
-function result(status: 'UP' | 'DOWN', checkedAt = '2026-11-28T12:00:00Z'): CheckResult {
-  return { checkedAt, status, responseTimeMs: 100, statusCode: status === 'UP' ? 200 : null, error: null }
-}
-
-describe('statusOf', () => {
-  it('uses the newest result', () => {
-    expect(statusOf({ monitor: monitor(), results: [result('UP'), result('DOWN')] })).toBe('up')
-    expect(statusOf({ monitor: monitor(), results: [result('DOWN'), result('UP')] })).toBe('down')
-  })
-
-  it('is paused when the monitor is disabled, whatever the results say', () => {
-    expect(statusOf({ monitor: monitor({ enabled: false }), results: [result('UP')] })).toBe('paused')
-    expect(statusOf({ monitor: monitor({ enabled: false }), results: null })).toBe('paused')
-  })
-
-  it('is pending before the first check and unknown when results failed to load', () => {
-    expect(statusOf({ monitor: monitor(), results: [] })).toBe('pending')
-    expect(statusOf({ monitor: monitor(), results: null })).toBe('unknown')
-  })
-})
+import { formatInterval, mapWithLimit } from './status.ts'
 
 describe('formatInterval', () => {
   it('uses the largest whole unit', () => {

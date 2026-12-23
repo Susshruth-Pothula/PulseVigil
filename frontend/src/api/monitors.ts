@@ -75,7 +75,6 @@ export async function setMonitorEnabled(id: number, enabled: boolean): Promise<M
   return updateMonitor(id, inputFrom(fresh, { enabled }))
 }
 
-export const RECENT_CHECKS = 30
 export const CHART_CHECKS = 200
 
 export function listMonitors(signal?: AbortSignal): Promise<Monitor[]> {
@@ -88,14 +87,5 @@ export async function regionResults(
   signal?: AbortSignal,
 ): Promise<RegionCheckResult[]> {
   const results = await apiFetch<RegionCheckResult[]>(`/api/monitors/${monitorId}/results?limit=${limit}`, { signal })
-  return [...results].sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))
-}
-
-export async function recentResults(
-  monitorId: number,
-  signal?: AbortSignal,
-  limit: number = RECENT_CHECKS,
-): Promise<CheckResult[]> {
-  const results = await apiFetch<CheckResult[]>(`/api/monitors/${monitorId}/results?limit=${limit}`, { signal })
   return [...results].sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))
 }

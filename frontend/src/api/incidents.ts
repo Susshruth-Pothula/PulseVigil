@@ -29,6 +29,19 @@ export function monitorIncidents(monitorId: number, signal?: AbortSignal): Promi
   return apiFetch<Incident[]>(`/api/monitors/${monitorId}/incidents?limit=${MONITOR_INCIDENTS}`, { signal })
 }
 
+export type IncidentEvent = { id: number; kind: 'OPENED' | 'REOPENED' | 'RESOLVED' | 'ACKNOWLEDGED'; at: string }
+
+export type IncidentDetail = {
+  incident: Incident
+  events: IncidentEvent[]
+  eventsOmitted: number
+  unrecordedReopens: number
+}
+
+export function getIncident(id: number, signal?: AbortSignal): Promise<IncidentDetail> {
+  return apiFetch<IncidentDetail>(`/api/incidents/${id}`, { signal })
+}
+
 export function acknowledgeIncident(id: number): Promise<Incident> {
   return apiFetch<Incident>(`/api/incidents/${id}/acknowledge`, { method: 'POST' })
 }

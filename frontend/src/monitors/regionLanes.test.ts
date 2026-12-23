@@ -169,8 +169,24 @@ describe('majority', () => {
 })
 
 describe('results limit', () => {
+  it('asks for more when more intervals are shown', () => {
+    expect(resultsLimit(3, 40)).toBe(132)
+    const { columns, lanes } = buildLanes({
+      results: [result(39.5 * 60)],
+      regions: ['a'],
+      intervalSeconds: 60,
+      windowMs: WINDOW_MS,
+      evaluatedAt: new Date(END).toISOString(),
+      limit: 200,
+      columnCount: 40,
+    })
+    expect(columns).toHaveLength(40)
+    expect(columns.at(-1)?.to).toBe(END)
+    expect(lanes[0].cells[0].state).toBe('up')
+  })
+
   it('asks for enough checks to judge the oldest interval, up to what the server allows', () => {
-    expect([0, 1, 3, 14, 15].map(resultsLimit)).toEqual([34, 34, 102, 476, 500])
+    expect([0, 1, 3, 14, 15].map((count) => resultsLimit(count))).toEqual([34, 34, 102, 476, 500])
 
     const longestWindow = 4
     const results = Array.from({ length: resultsLimit(1) }, (_, check) => result(check * 30))

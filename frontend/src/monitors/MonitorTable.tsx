@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { EvaluatedQuorum, QuorumSnapshot } from '../api/quorum.ts'
 import type { MonitorRowData } from './loadMonitors.ts'
+import { LaneLegend } from './LaneLegend.tsx'
 import { LANE_COLUMNS } from './regionLanes.ts'
 import { RegionLanes } from './RegionLanes.tsx'
 import { formatInterval } from './status.ts'
@@ -133,20 +134,7 @@ export function MonitorTable({ rows, snapshot, limit, uptimeOf, canEdit }: Props
             is red if any check in it failed. The thin line is the majority at the end of each interval, worked out from
             the stored results with today's regions and interval.
           </p>
-          <ul>
-            <li>
-              <i className="up" /> Up
-            </li>
-            <li>
-              <i className="down" /> Down
-            </li>
-            <li>
-              <i className="held-up" /> <i className="held-down" /> No check, the last result still counts
-            </li>
-            <li>
-              <i className="none" /> No recent result, or no majority
-            </li>
-          </ul>
+          <LaneLegend />
         </div>
       )}
     </>

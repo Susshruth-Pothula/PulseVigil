@@ -34,3 +34,10 @@ export function formatClock(iso: string, now = Date.now()): string {
     ? date.toLocaleTimeString(undefined, time)
     : date.toLocaleString(undefined, { day: 'numeric', month: 'short', ...time })
 }
+
+export function formatMoment(at: string | number, now = Date.now()): string {
+  const date = new Date(at)
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString()
+    : date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}

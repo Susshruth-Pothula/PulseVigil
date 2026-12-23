@@ -3,6 +3,7 @@ import type { VoteState } from '../api/quorum.ts'
 import { majorityOf } from './verdict.ts'
 
 export const LANE_COLUMNS = 30
+export const DETAIL_COLUMNS = 40
 export const MAX_RESULTS = 500
 const WINDOW_COLUMNS = 4
 
@@ -20,13 +21,14 @@ export type LaneInput = {
   windowMs: number
   evaluatedAt: string
   limit: number
+  columnCount?: number
 }
 
 type Timed = { time: number; result: RegionCheckResult }
 type Vote = { state: VoteState; result: RegionCheckResult | null }
 
-export function resultsLimit(regionCount: number): number {
-  return Math.min(MAX_RESULTS, (LANE_COLUMNS + WINDOW_COLUMNS) * Math.max(1, regionCount))
+export function resultsLimit(regionCount: number, columnCount = LANE_COLUMNS): number {
+  return Math.min(MAX_RESULTS, (columnCount + WINDOW_COLUMNS) * Math.max(1, regionCount))
 }
 
 function voteAt(newestFirst: Timed[], at: number, windowMs: number): Vote {
@@ -48,7 +50,15 @@ function cellOf(newestFirst: Timed[], column: Column, vote: Vote): Cell {
   return { state, checks, failed, last: vote.result }
 }
 
-export function buildLanes({ results, regions, intervalSeconds, windowMs, evaluatedAt, limit }: LaneInput): RegionLanes {
+export function buildLanes({
+  results,
+  regions,
+  intervalSeconds,
+  windowMs,
+  evaluatedAt,
+  limit,
+  columnCount = LANE_COLUMNS,
+}: LaneInput): RegionLanes {
   const end = Date.parse(evaluatedAt)
   const intervalMs = intervalSeconds * 1000
   const timed = results
@@ -56,8 +66,8 @@ export function buildLanes({ results, regions, intervalSeconds, windowMs, evalua
     .sort((a, b) => b.time - a.time)
   const loadedFrom = results.length >= limit ? (timed.at(-1)?.time ?? end) : Number.NEGATIVE_INFINITY
 
-  const columns = Array.from({ length: LANE_COLUMNS }, (_, i) => {
-    const to = end - (LANE_COLUMNS - 1 - i) * intervalMs
+  const columns = Array.from({ length: columnCount }, (_, i) => {
+    const to = end - (columnCount - 1 - i) * intervalMs
     return { from: to - intervalMs, to, loaded: to - intervalMs >= loadedFrom }
   })
   const voters = regions.map((region) => {

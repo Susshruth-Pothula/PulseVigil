@@ -1,23 +1,26 @@
-import type { CheckResult } from '../api/monitors.ts'
+import type { CheckResult, RegionCheckResult } from '../api/monitors.ts'
 
 export type ChartPoint = {
   x: number
   y: number | null
-  result: CheckResult
+  markY: number
+  result: RegionCheckResult
 }
+
+export type ChartSeries = { region: string; segments: string[]; dots: { x: number; y: number }[] }
 
 export type ChartLayout = {
   width: number
   height: number
   plot: { left: number; right: number; top: number; bottom: number }
   points: ChartPoint[]
-  segments: string[]
-  dots: { x: number; y: number }[]
+  series: ChartSeries[]
   yTicks: { value: number; y: number }[]
   xTicks: { label: string; x: number }[]
 }
 
 const MARGIN = { left: 52, right: 14, top: 12, bottom: 28 }
+export const FAILED_ROW = 6
 
 export function niceMax(value: number): number {
   if (value <= 0) return 100
@@ -45,7 +48,18 @@ export type ChartOptions = {
   maxGapMs?: number
 }
 
-export function buildChart(results: CheckResult[], width: number, options: ChartOptions = {}): ChartLayout | null {
+export function regionOrder(configured: string[], results: RegionCheckResult[]): string[] {
+  const found = new Set(results.map((result) => result.region))
+  const others = [...found].filter((region) => !configured.includes(region)).sort()
+  return [...configured, ...others]
+}
+
+export function buildChart(
+  results: RegionCheckResult[],
+  regions: string[],
+  width: number,
+  options: ChartOptions = {},
+): ChartLayout | null {
   const height = options.height ?? 220
   const maxGapMs = options.maxGapMs ?? Infinity
   if (results.length === 0) return null
@@ -55,7 +69,7 @@ export function buildChart(results: CheckResult[], width: number, options: Chart
     left: MARGIN.left,
     right: Math.max(MARGIN.left + 1, width - MARGIN.right),
     top: MARGIN.top,
-    bottom: height - MARGIN.bottom,
+    bottom: height - MARGIN.bottom - regions.length * FAILED_ROW,
   }
   const plotWidth = plot.right - plot.left
   const plotHeight = plot.bottom - plot.top
@@ -72,28 +86,17 @@ export function buildChart(results: CheckResult[], width: number, options: Chart
   const points: ChartPoint[] = oldestFirst.map((result) => ({
     x: xOf(result.checkedAt),
     y: result.status === 'UP' ? yOf(result.responseTimeMs) : null,
+    markY: plot.bottom + (regions.indexOf(result.region) + 0.5) * FAILED_ROW,
     result,
   }))
 
-  const runs: { x: number; y: number }[][] = []
-  let run: { x: number; y: number }[] = []
-  let previousTime: number | null = null
-  for (const point of points) {
-    const time = Date.parse(point.result.checkedAt)
-    const gapTooLong = previousTime !== null && time - previousTime > maxGapMs
-    if (point.y === null || gapTooLong) {
-      if (run.length) runs.push(run)
-      run = []
-    }
-    if (point.y !== null) run.push({ x: point.x, y: point.y })
-    previousTime = time
-  }
-  if (run.length) runs.push(run)
-
-  const segments = runs
-    .filter((r) => r.length > 1)
-    .map((r) => r.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(''))
-  const dots = runs.filter((r) => r.length === 1).map((r) => r[0])
+  const series = regions.map((region) =>
+    seriesOf(
+      region,
+      points.filter((point) => point.result.region === region),
+      maxGapMs,
+    ),
+  )
 
   const yTicks = [0, maxMs / 2, maxMs].map((value) => ({ value, y: yOf(value) }))
 
@@ -113,14 +116,48 @@ export function buildChart(results: CheckResult[], width: number, options: Chart
     xTicks.push({ label: label(ms), x })
   }
 
-  return { width, height, plot, points, segments, dots, yTicks, xTicks }
+  return { width, height, plot, points, series, yTicks, xTicks }
 }
 
-export function nearestIndex(points: ChartPoint[], x: number): number {
-  let best = 0
-  for (let i = 1; i < points.length; i++) {
-    if (Math.abs(points[i].x - x) < Math.abs(points[best].x - x)) best = i
+function seriesOf(region: string, points: ChartPoint[], maxGapMs: number): ChartSeries {
+  const runs: { x: number; y: number }[][] = []
+  let run: { x: number; y: number }[] = []
+  let previousTime: number | null = null
+  for (const point of points) {
+    const time = Date.parse(point.result.checkedAt)
+    const gapTooLong = previousTime !== null && time - previousTime > maxGapMs
+    if (point.y === null || gapTooLong) {
+      if (run.length) runs.push(run)
+      run = []
+    }
+    if (point.y !== null) run.push({ x: point.x, y: point.y })
+    previousTime = time
   }
+  if (run.length) runs.push(run)
+
+  return {
+    region,
+    segments: runs
+      .filter((r) => r.length > 1)
+      .map((r) => r.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('')),
+    dots: runs.filter((r) => r.length === 1).map((r) => r[0]),
+  }
+}
+
+const SAME_MOMENT_PX = 3
+
+export function nearestIndex(points: ChartPoint[], x: number, y: number): number {
+  const closest = Math.min(...points.map((point) => Math.abs(point.x - x)))
+  let best = -1
+  let bestDistance = Number.POSITIVE_INFINITY
+  points.forEach((point, i) => {
+    if (Math.abs(point.x - x) > closest + SAME_MOMENT_PX) return
+    const distance = Math.abs((point.y ?? point.markY) - y)
+    if (distance < bestDistance) {
+      best = i
+      bestDistance = distance
+    }
+  })
   return best
 }
 

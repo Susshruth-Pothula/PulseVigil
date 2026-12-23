@@ -467,6 +467,32 @@ describe('monitor detail page, live', () => {
     expect(calls(fetchMock, 'GET /api/monitors/7')).toBe(3)
   })
 
+  it('reloads the verdict for its own check results', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let state: 'UP' | 'DOWN' = 'UP'
+    const fetchMock = mockApi({
+      'GET /api/auth/me': () => Response.json(viewer),
+      'GET /api/monitors/7': () => Response.json(monitor(7, 'Shop')),
+      [detailResults(7)]: () => Response.json([]),
+      [QUORUM_URL]: () => Response.json(quorumPage([quorum(7, [state])], { regions: ['local'] })),
+    })
+    renderAt('/monitors/7')
+    await screen.findByRole('heading', { name: '1 of 1 up' })
+    await goLive()
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    const before = calls(fetchMock, QUORUM_URL)
+
+    send({ type: 'check.result', monitorId: 8 })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before)
+
+    state = 'DOWN'
+    send({ type: 'check.result', monitorId: 7 })
+    await wait(MIN_RELOAD_GAP_MS * 2)
+    expect(await screen.findByRole('heading', { name: '1 of 1 down' })).toBeInTheDocument()
+    expect(calls(fetchMock, QUORUM_URL)).toBe(before + 1)
+  })
+
   it('says the monitor is gone when it gets deleted', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fetchMock = detailApi()

@@ -110,7 +110,7 @@ The Vite dev server passes `/api` and `/ws` requests on to the backend at `http:
 
 What's in the dashboard so far:
 - The monitor list: what every region saw over the last 30 check intervals, the majority under it and the verdict from the live quorum. So you can see why a monitor counts as down or why one failing region isn't enough. When an incident is open it says so and since when
-- A page per monitor with a response time chart of its last 200 checks
+- A page per monitor that says why it counts as up or down: what each region reports and since when, the last 40 check intervals with the times an incident opened or resolved and a response time chart with one line per region
 - Forms to add and edit monitors, and buttons to pause, resume and delete them. These are only there for admins, viewers can look but not change anything.
 
 A login lasts an hour. After that you're sent back to the login page.

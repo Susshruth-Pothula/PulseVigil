@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { CheckResult } from '../api/monitors.ts'
-import { buildChart, nearestIndex, niceMax, summarize } from './chartGeometry.ts'
+import type { RegionCheckResult } from '../api/monitors.ts'
+import { buildChart as buildRegionChart, nearestIndex, niceMax, regionOrder, summarize, type ChartOptions } from './chartGeometry.ts'
 
-function check(minute: number, status: 'UP' | 'DOWN', responseTimeMs = 100): CheckResult {
+function check(minute: number, status: 'UP' | 'DOWN', responseTimeMs = 100, region = 'local'): RegionCheckResult {
   return {
+    region,
     checkedAt: new Date(Date.parse('2026-11-29T12:00:00Z') + minute * 60_000).toISOString(),
     status,
     responseTimeMs,
     statusCode: status === 'UP' ? 200 : null,
     error: status === 'UP' ? null : 'Timed out',
   }
+}
+
+function buildChart(results: RegionCheckResult[], width: number, options?: ChartOptions) {
+  return buildRegionChart(results, ['local'], width, options)
 }
 
 describe('niceMax', () => {
@@ -67,25 +72,25 @@ describe('buildChart', () => {
     const layout = buildChart([check(0, 'UP'), check(1, 'UP'), check(2, 'DOWN', 5000), check(3, 'UP'), check(4, 'UP')], 600)!
 
     expect(layout.points[2].y).toBeNull()
-    expect(layout.segments).toHaveLength(2)
+    expect(layout.series[0].segments).toHaveLength(2)
     expect(layout.yTicks[2].value).toBe(100)
   })
 
   it('breaks the line across a long stretch without checks', () => {
     const checks = [check(0, 'UP'), check(1, 'UP'), check(1201, 'UP'), check(1202, 'UP')]
 
-    expect(buildChart(checks, 600)!.segments).toHaveLength(1)
-    expect(buildChart(checks, 600, { maxGapMs: 3 * 60_000 })!.segments).toHaveLength(2)
+    expect(buildChart(checks, 600)!.series[0].segments).toHaveLength(1)
+    expect(buildChart(checks, 600, { maxGapMs: 3 * 60_000 })!.series[0].segments).toHaveLength(2)
   })
 
   it('draws a lone up check as a dot instead of losing it', () => {
     const checks = [check(0, 'UP'), check(1, 'UP'), check(600, 'UP'), check(1200, 'DOWN'), check(1201, 'UP')]
     const layout = buildChart(checks, 600, { maxGapMs: 3 * 60_000 })!
 
-    expect(layout.segments).toHaveLength(1)
-    expect(layout.dots).toHaveLength(2)
-    expect(layout.dots[0].x).toBeCloseTo(layout.points[2].x)
-    expect(layout.dots.length + 2).toBe(layout.points.filter((p) => p.y !== null).length)
+    expect(layout.series[0].segments).toHaveLength(1)
+    expect(layout.series[0].dots).toHaveLength(2)
+    expect(layout.series[0].dots[0].x).toBeCloseTo(layout.points[2].x)
+    expect(layout.series[0].dots.length + 2).toBe(layout.points.filter((p) => p.y !== null).length)
   })
 
   it('keeps axis labels apart and always labels the newest time', () => {
@@ -130,11 +135,65 @@ describe('buildChart', () => {
 describe('nearestIndex', () => {
   it('finds the closest point to an x position', () => {
     const layout = buildChart([check(0, 'UP'), check(1, 'UP'), check(2, 'UP')], 600)!
-    const middle = layout.points[1].x
+    const middle = layout.points[1]
 
-    expect(nearestIndex(layout.points, middle + 3)).toBe(1)
-    expect(nearestIndex(layout.points, 0)).toBe(0)
-    expect(nearestIndex(layout.points, 10_000)).toBe(2)
+    expect(nearestIndex(layout.points, middle.x + 3, middle.y!)).toBe(1)
+    expect(nearestIndex(layout.points, 0, 0)).toBe(0)
+    expect(nearestIndex(layout.points, 10_000, 0)).toBe(2)
+  })
+
+  it('picks the region under the pointer when several were checked at the same moment', () => {
+    const results = [check(0, 'UP', 40, 'a'), check(0, 'UP', 180, 'b'), check(0, 'DOWN', 5, 'c'), check(1, 'UP', 40, 'a')]
+    const { points } = buildRegionChart(results, ['a', 'b', 'c'], 600)!
+    const at = (y: number) => points[nearestIndex(points, points[0].x + 1, y)].result.region
+
+    expect(at(points[0].y!)).toBe('a')
+    expect(at(points[1].y!)).toBe('b')
+    expect(at(points[2].markY)).toBe('c')
+  })
+})
+
+describe('regions in the chart', () => {
+  it('draws one line per region and never joins two regions', () => {
+    const results = [0, 1, 2].flatMap((minute) => [check(minute, 'UP', 40, 'near'), check(minute, 'UP', 180, 'far')])
+    const { series, points } = buildRegionChart(results, ['near', 'far'], 600)!
+
+    expect(series.map(({ region, segments }) => [region, segments.length])).toEqual([
+      ['near', 1],
+      ['far', 1],
+    ])
+    for (const { region, segments } of series) {
+      const own = points.filter((point) => point.result.region === region)
+      expect(segments[0]).toBe(own.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y!.toFixed(1)}`).join(''))
+    }
+  })
+
+  it('breaks only the line of the region that failed or went quiet', () => {
+    const minutes = [0, 1, 2, 3, 4, 5, 6, 7]
+    const results = [
+      ...minutes.map((minute) => check(minute, 'UP', 40, 'a')),
+      ...minutes.map((minute) => check(minute, minute === 3 ? 'DOWN' : 'UP', 90, 'b')),
+      ...[0, 1, 6, 7].map((minute) => check(minute, 'UP', 180, 'c')),
+    ]
+    const { series } = buildRegionChart(results, ['a', 'b', 'c'], 600, { maxGapMs: 3 * 60_000 })!
+
+    expect(series.map(({ segments }) => segments.length)).toEqual([1, 2, 2])
+  })
+
+  it('gives failed checks of every region their own row under the plot', () => {
+    const { points, plot, height } = buildRegionChart(
+      [check(0, 'DOWN', 5, 'a'), check(0, 'DOWN', 5, 'b')],
+      ['a', 'b'],
+      600,
+    )!
+
+    expect(points[0].markY).toBeGreaterThan(plot.bottom)
+    expect(points[1].markY).toBeGreaterThan(points[0].markY)
+    expect(points[1].markY).toBeLessThan(height)
+  })
+
+  it('keeps the configured order and adds regions that only old results know', () => {
+    expect(regionOrder(['us', 'eu'], [check(0, 'UP', 1, 'old'), check(0, 'UP', 1, 'eu')])).toEqual(['us', 'eu', 'old'])
   })
 })
 
